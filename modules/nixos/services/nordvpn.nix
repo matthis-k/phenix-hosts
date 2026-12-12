@@ -62,12 +62,17 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = [{
-      assertion = config.networking.networkmanager.enable;
-      message = "phenix.nordvpn needs NetworkManager connectivity events.";
-    }];
+    assertions = [
+      {
+        assertion = config.networking.networkmanager.enable;
+        message = "phenix.nordvpn needs NetworkManager connectivity events.";
+      }
+    ];
 
-    environment.systemPackages = [ nordvpnPackage intentTool ];
+    environment.systemPackages = [
+      nordvpnPackage
+      intentTool
+    ];
 
     networking.firewall.checkReversePath = "loose";
 
@@ -147,8 +152,15 @@ in
 
         phenix-nordvpn = {
           description = "Apply NordVPN settings and reconcile VPN intent for the current boot";
-          after = [ "NetworkManager.service" "nordvpnd.service" "nordvpnd.socket" ];
-          wants = [ "NetworkManager.service" "nordvpnd.service" ];
+          after = [
+            "NetworkManager.service"
+            "nordvpnd.service"
+            "nordvpnd.socket"
+          ];
+          wants = [
+            "NetworkManager.service"
+            "nordvpnd.service"
+          ];
           requires = [ "nordvpnd.socket" ];
           wantedBy = [ "multi-user.target" ];
           startLimitIntervalSec = 0;
