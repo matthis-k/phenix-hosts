@@ -31,6 +31,13 @@ def valid_target(target):
     return isinstance(target, str) and TARGET.fullmatch(target) is not None
 
 
+def valid_destination(target):
+    if not isinstance(target, str):
+        return False
+    parts = target.split("/")
+    return len(parts) <= 2 and all(valid_target(part) for part in parts)
+
+
 def read_json(path):
     try:
         return json.loads(path.read_text())
@@ -66,7 +73,7 @@ class Store:
             return self.default
         if not isinstance(obj, dict) or type(obj.get("enabled")) is not bool:
             raise ValueError("Invalid VPN intent")
-        if not valid_target(obj.get("target")) or not valid_target(obj.get("revision")):
+        if not valid_destination(obj.get("target")) or not valid_target(obj.get("revision")):
             raise ValueError("Invalid VPN intent target or revision")
         return Intent(obj["enabled"], obj["target"], obj["revision"])
 
@@ -84,7 +91,7 @@ class Store:
             # Plain Connect resumes the last selection; explicit "default"
             # reselects the host's default and "fastest" bypasses it.
             target = target if target is not None else previous.target
-            if not valid_target(target):
+            if not valid_destination(target):
                 raise ValueError("Invalid VPN destination")
             applied = self.applied() if enabled else None
             if (previous.enabled and enabled and target == previous.target
@@ -122,7 +129,9 @@ class Store:
                             if phase == "retrying" else 0,
             "resolvedTarget": ("Dedicated IP" if dedicated else "Fastest") if intent.target == "default"
                               else "Dedicated IP" if intent.target in {"Dedicated_IP", "dedicated"}
-                              else "Fastest" if intent.target == "fastest" else intent.target,
+                              else "Fastest" if intent.target == "fastest" else ", ".join(
+                                  part.replace("_", " ") for part in reversed(intent.target.split("/"))
+                              ),
         }
 
 
@@ -131,7 +140,7 @@ def connect_args(target, dedicated):
         return ["connect"]
     if target in {"default", "dedicated", "Dedicated_IP", "Dedicated IP"}:
         return ["connect", "--group", "Dedicated_IP"]
-    return ["connect", target]
+    return ["connect", *target.split("/")]
 
 
 def internet_ready(output):

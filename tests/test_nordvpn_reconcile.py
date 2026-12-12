@@ -82,6 +82,21 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(self.fake.calls[-1], ["connect", "Germany"])
         self.assertEqual(len(self.fake.calls), 2)
 
+    def test_city_selection_reconnects_to_the_same_city(self):
+        self.store.set(True, "Germany/Frankfurt_am_Main")
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [])
+        self.fake.ready = True
+        self.worker.tick()
+        self.worker = self.reconciler()
+        self.worker.tick()
+        self.fake.state = "disconnected"
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [["connect", "Germany", "Frankfurt_am_Main"]] * 2)
+        for target in ("Germany/--help", "Germany/Berlin/local", "Germany/"):
+            with self.assertRaises(ValueError):
+                self.store.set(True, target)
+
     def test_off_survives_service_restart_and_network_changes(self):
         self.store.set(True, "Germany")
         self.store.set(False)
