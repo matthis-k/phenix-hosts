@@ -30,7 +30,16 @@
     sopsFile = ../../secrets/nordvpn_token;
   };
 
-  services.displayManager.autoLogin.user = config.phenix.user.name;
+  services.displayManager = {
+    autoLogin.enable = false;
+    phenix.enable = true;
+  };
+
+  programs.phenix-lock = {
+    enable = true;
+    background = "blurred";
+  };
+
   system.stateVersion = config.phenix.versions.nixos;
 
   boot.zfs.forceImportRoot = false;
