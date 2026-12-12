@@ -1,0 +1,460 @@
+"""One owner for manual and automatic NordVPN connection intent."""
+import argparse
+from dataclasses import asdict, dataclass
+import math
+import signal
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import select
+import subprocess
+import tempfile
+import time
+import uuid
+
+TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\Z")
+RECHECK_SECONDS = 5
+RETRY_MIN = 5
+RETRY_MAX = 60
+
+
+@dataclass(frozen=True)
+class Intent:
+    enabled: bool
+    target: str
+    revision: str
+
+
+def valid_target(target):
+    return isinstance(target, str) and TARGET.fullmatch(target) is not None
+
+
+def valid_destination(target):
+    if not isinstance(target, str):
+        return False
+    parts = target.split("/")
+    return len(parts) <= 2 and all(valid_target(part) for part in parts)
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def atomic_json(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        temp = handle.name
+        try:
+            json.dump(value, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(temp, path)
+            descriptor = os.open(path.parent, os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+
+
+class Store:
+    def __init__(self, path, start_enabled):
+        self.path = path
+        self.default = Intent(start_enabled, "default", "initial")
+
+    def get(self):
+        obj = read_json(self.path / "intent.json")
+        if obj is None:
+            return self.default
+        if not isinstance(obj, dict) or type(obj.get("enabled")) is not bool:
+            raise ValueError("Invalid VPN intent")
+        if not valid_destination(obj.get("target")) or not valid_target(obj.get("revision")):
+            raise ValueError("Invalid VPN intent target or revision")
+        return Intent(obj["enabled"], obj["target"], obj["revision"])
+
+    def set(self, enabled, target=None):
+        with (self.path / "intent.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                previous = self.get()
+            except ValueError:
+                if enabled:
+                    raise
+                # A deliberate Off remains possible after manual edits or
+                # corruption, without silently recovering as enabled.
+                previous = self.default
+            # Plain Connect resumes the last selection; explicit "default"
+            # reselects the host's default and "fastest" bypasses it.
+            target = target if target is not None else previous.target
+            if not valid_destination(target):
+                raise ValueError("Invalid VPN destination")
+            applied = self.applied() if enabled else None
+            if (previous.enabled and enabled and target == previous.target
+                    and isinstance(applied, list) and applied and applied[0] == previous.revision):
+                return previous
+            intent = Intent(enabled, target, uuid.uuid4().hex)
+            atomic_json(self.path / "intent.json", asdict(intent))
+            return intent
+
+    def applied(self):
+        return read_json(self.path / "applied.json")
+
+    def mark_applied(self, intent, connect_args):
+        atomic_json(self.path / "applied.json", [intent.revision, connect_args])
+
+
+    def publish(self, intent, phase, seconds=0, issue=""):
+        atomic_json(self.path / "status.json", {
+            "revision": intent.revision, "phase": phase, "issue": issue,
+            "at": time.monotonic(), "retryAt": time.monotonic() + seconds,
+        })
+
+    def view(self, intent, dedicated):
+        snapshot = read_json(self.path / "status.json") or {}
+        match = snapshot.get("revision") == intent.revision
+        phase = snapshot.get("phase", "working") if match else "working"
+        age = time.monotonic() - snapshot.get("at", 0)
+        # A stopped/crashed worker doesn't leave a permanent spinner or countdown.
+        if (match or snapshot) and age > 35:
+            phase = "unavailable"
+        return {
+            **asdict(intent), "phase": phase,
+            "issue": snapshot.get("issue", "") if match and phase != "unavailable" else "",
+            "retrySeconds": max(0, math.ceil(snapshot.get("retryAt", 0) - time.monotonic()))
+                            if phase == "retrying" else 0,
+            "resolvedTarget": ("Dedicated IP" if dedicated else "Fastest") if intent.target == "default"
+                              else "Dedicated IP" if intent.target in {"Dedicated_IP", "dedicated"}
+                              else "Fastest" if intent.target == "fastest" else ", ".join(
+                                  part.replace("_", " ") for part in reversed(intent.target.split("/"))
+                              ),
+        }
+
+
+def connect_args(target, dedicated):
+    if target == "fastest" or (target == "default" and not dedicated):
+        return ["connect"]
+    if target in {"default", "dedicated", "Dedicated_IP", "Dedicated IP"}:
+        return ["connect", "--group", "Dedicated_IP"]
+    return ["connect", *target.split("/")]
+
+
+def internet_ready(output):
+    # With connectivity checks disabled, NetworkManager can report unknown
+    # while already globally connected. Do not treat portal/limited as ready.
+    fields = output.strip().split(":")
+    return len(fields) == 2 and (
+        fields[1] == "full" or fields == ["connected", "unknown"]
+    )
+
+
+def login_required(output):
+    text = output.lower().replace("’", "'")
+    return any(s in text for s in (
+        "not logged in", "please log in", "access token has expired",
+        "access token is not valid", "token has been revoked",
+    ))
+
+
+def failure_kind(output):
+    text = output.lower()
+    if login_required(text):
+        return "auth"
+    if any(s in text for s in ("account has expired", "subscription has expired", "subscription expired")):
+        return "subscription"
+    if any(s in text for s in ("no dedicated ip", "dedicated ip subscription", "preferred dedicated ip location", "you haven't selected a location")):
+        return "destination"
+    return "connect"
+
+
+class Commands:
+    def __init__(self, nordvpn, nmcli):
+        self.nordvpn = nordvpn
+        self.nmcli = nmcli
+        self.env = {**os.environ, "LC_ALL": "C"}
+
+    def run(self, args, timeout):
+        try:
+            result = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=self.env)
+        except (OSError, subprocess.TimeoutExpired):
+            return False, ""
+        return result.returncode == 0, result.stdout + "\n" + result.stderr
+
+    def status(self):
+        ok, output = self.run([self.nordvpn, "status"], 3)
+        if ok:
+            for line in output.splitlines():
+                if line.startswith("Status:"):
+                    return line.split(":", 1)[1].strip().lower()
+        return "unavailable"
+
+    def network_state(self):
+        ok, output = self.run([self.nmcli, "-t", "-f", "STATE,CONNECTIVITY", "general", "status"], 3)
+        if not ok:
+            return "networkmanager"
+        if internet_ready(output):
+            return "online"
+        fields = output.strip().split(":")
+        return fields[-1] if fields[-1] in {"portal", "limited"} else "offline"
+
+    def online(self):
+        return self.network_state() == "online"
+
+    def account(self):
+        ok, output = self.run([self.nordvpn, "account"], 5)
+        return "ready" if ok and not login_required(output) else "auth" if login_required(output) else "unknown"
+
+    def apply(self, args, current=None):
+        if current is None:
+            ok, output = self.run([self.nordvpn, *args], 25)
+        else:
+            try:
+                with subprocess.Popen([self.nordvpn, *args], stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, env=self.env) as process:
+                    deadline = time.monotonic() + 25
+                    while True:
+                        try:
+                            output, _ = process.communicate(timeout=0.2)
+                            ok = process.returncode == 0
+                            break
+                        except subprocess.TimeoutExpired:
+                            canceled = not current()
+                            if canceled or time.monotonic() >= deadline:
+                                # The Nord CLI forwards SIGINT to the daemon as a
+                                # ConnectCancel request. Follow up with the current
+                                # desired state even if the vendor races completion.
+                                try:
+                                    process.send_signal(signal.SIGINT)
+                                except ProcessLookupError:
+                                    pass
+                                try:
+                                    process.communicate(timeout=1)
+                                except subprocess.TimeoutExpired:
+                                    process.kill()
+                                    process.communicate()
+                                return "canceled" if canceled else "timeout"
+            except OSError:
+                return "connect"
+        # "Already connecting" does not prove this target was applied.
+        if ok and (args[0] != "connect" or "You are connected to " in output):
+            return "done"
+        return failure_kind(output)
+
+    def monitor(self):
+        return subprocess.Popen([self.nmcli, "monitor"], env=self.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
+
+
+class Reconciler:
+    def __init__(self, store, commands, dedicated, clock=time.monotonic):
+        self.store = store
+        self.commands = commands
+        self.dedicated = dedicated
+        self.clock = clock
+        self.revision = None
+        self.was_online = False
+        self.deadline = 0
+        self.delay = RETRY_MIN
+        self.ever_connected = False
+        self.last_message = None
+        self.blocked_auth = False
+        self.last_issue = ""
+        self.unready_since = None
+
+    def report(self, message):
+        if message != self.last_message:
+            print(message, flush=True)
+            self.last_message = message
+
+    def reset_retry(self):
+        self.deadline = 0
+        self.delay = RETRY_MIN
+
+    def tick(self):
+        intent = self.store.get()
+        if intent.revision != self.revision:
+            self.reset_retry()
+            self.revision = intent.revision
+            self.ever_connected = False
+        publish = lambda phase, seconds=0, issue="": self.store.publish(intent, phase, seconds, issue)
+        status = self.commands.status()
+        if status in {"connected", "disconnected", "connecting", "disconnecting"}:
+            self.unready_since = None
+        elif self.unready_since is None:
+            self.unready_since = self.clock()
+        if not intent.enabled:
+            if status == "disconnected":
+                return publish("off")
+            if status not in {"connected", "connecting", "disconnecting"}:
+                return publish("unavailable")
+            if status == "disconnecting" or self.clock() < self.deadline:
+                return publish("disconnecting", issue="disconnect" if self.clock() < self.deadline else "")
+            action = ["disconnect"]
+        else:
+            args = connect_args(intent.target, self.dedicated)
+            network = self.commands.network_state()
+            online = network == "online"
+            if online and not self.was_online:
+                self.reset_retry()
+            self.was_online = online
+            if not online:
+                return publish("waiting", issue=network)
+            already_selected = self.store.applied() == [intent.revision, args]
+            if status == "connected" and already_selected:
+                if not self.ever_connected:
+                    self.reset_retry()
+                    self.ever_connected = True
+                self.blocked_auth = False
+                return publish("connected")
+            if status == "disconnecting":
+                return publish("disconnecting")
+            if status not in {"connected", "disconnected", "connecting"}:
+                return publish("unavailable" if self.clock() - self.unready_since >= 15 else "starting")
+            if self.blocked_auth:
+                if self.commands.account() != "ready":
+                    return publish("sign-in")
+                self.blocked_auth = False
+                self.reset_retry()
+            if status == "connecting":
+                return publish("connecting")
+            if self.clock() < self.deadline:
+                return publish("retrying", self.deadline - self.clock(), self.last_issue)
+            action = args
+
+        if self.store.get() != intent:
+            return
+        publish("connecting" if intent.enabled else "disconnecting")
+        result = self.commands.apply(action, lambda: self.store.get() == intent)
+        if self.store.get() != intent or result == "canceled":
+            self.reset_retry()
+            return
+        if result == "auth" and intent.enabled:
+            self.blocked_auth = True
+            return publish("sign-in")
+        if result == "done" and intent.enabled:
+            self.store.mark_applied(intent, action)
+        self.last_issue = result if result != "done" else ""
+        self.deadline = self.clock() + self.delay
+        self.delay = min(RETRY_MAX, self.delay * 2)
+        self.ever_connected = False
+        publish("connecting" if result == "done" and intent.enabled else
+                "retrying" if intent.enabled else "disconnecting",
+                self.deadline - self.clock(), self.last_issue)
+        self.report(f"VPN {action[0]} requested." if result == "done"
+                    else f"VPN {action[0]} did not complete; will retry.")
+
+
+def wait_for_account(store, commands, token_file):
+    attempted = store.path / "bootstrap-token-attempted"
+    started = time.monotonic()
+    while True:
+        intent = store.get()
+        account = commands.account()
+        if account == "ready":
+            store.publish(intent, "starting")
+            return
+        network = commands.network_state()
+        if account == "auth" and network == "online":
+            if token_file and not attempted.exists():
+                try:
+                    token = token_file.read_text().strip()
+                except OSError:
+                    token = ""
+                attempted.touch(mode=0o600)
+                if token:
+                    store.publish(intent, "starting")
+                    commands.run([commands.nordvpn, "login", "--token", token], 25)
+                    continue
+            store.publish(intent, "sign-in" if intent.enabled else "off")
+        elif not intent.enabled:
+            store.publish(intent, "off")
+        elif network != "online":
+            store.publish(intent, "waiting", issue=network)
+        else:
+            store.publish(intent, "unavailable" if time.monotonic() - started >= 15 else "starting")
+        time.sleep(RECHECK_SECONDS)
+
+
+def supervise(reconciler, commands):
+    monitor = None
+    def changed():
+        try:
+            return reconciler.store.get().revision != reconciler.revision
+        except (OSError, ValueError):
+            return False
+    try:
+        while True:
+            if monitor is None:
+                try:
+                    monitor = commands.monitor()
+                except OSError:
+                    pass
+            try:
+                reconciler.tick()
+            except (OSError, ValueError):
+                # Do not silently restore the default on a corrupt intent.
+                reconciler.report("Cannot read or persist VPN intent; no default applied.")
+            if monitor is None:
+                time.sleep(RECHECK_SECONDS)
+                continue
+            ready = False
+            for _ in range(RECHECK_SECONDS):
+                if select.select([monitor.stdout], [], [], 1)[0]:
+                    ready = True
+                    break
+                if changed():
+                    break
+            if ready:
+                if not os.read(monitor.stdout.fileno(), 65536):
+                    monitor.wait(timeout=2)
+                    monitor.stdout.close()
+                    monitor = None
+                    time.sleep(RECHECK_SECONDS)
+                else:
+                    # Let simultaneous route/address changes settle. Only a
+                    # usable-network transition resets the operation backoff.
+                    time.sleep(0.25)
+    finally:
+        if monitor is not None:
+            monitor.terminate()
+            monitor.wait(timeout=2)
+            monitor.stdout.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--state-dir", type=Path, required=True)
+    parser.add_argument("--nordvpn", required=True)
+    parser.add_argument("--nmcli", required=True)
+    parser.add_argument("--dedicated", action="store_true")
+    parser.add_argument("--start-enabled", action="store_true")
+    parser.add_argument("--token-file", type=Path)
+    parser.add_argument("command", choices=["connect", "disconnect", "intent", "prepare-account", "run"])
+    parser.add_argument("target", nargs="?")
+    args = parser.parse_args()
+    if args.target is not None and args.command != "connect":
+        parser.error("only connect accepts a target")
+    store = Store(args.state_dir, args.start_enabled)
+    try:
+        if args.command == "prepare-account":
+            wait_for_account(store, Commands(args.nordvpn, args.nmcli), args.token_file)
+        elif args.command == "run":
+            # Protect against accidentally starting a second owner by hand.
+            with (args.state_dir / "supervisor.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                commands = Commands(args.nordvpn, args.nmcli)
+                supervise(Reconciler(store, commands, args.dedicated), commands)
+        else:
+            intent = (store.get() if args.command == "intent"
+                      else store.set(args.command == "connect", args.target))
+            print(json.dumps(store.view(intent, args.dedicated)))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"phenix-vpn: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

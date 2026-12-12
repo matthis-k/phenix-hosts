@@ -27,20 +27,13 @@ let
     };
 
   nordvpn = lib.getExe' nordvpnPackage "nordvpn";
-  networkManagerWaitOnline = lib.optional config.networking.networkmanager.enable "NetworkManager-wait-online.service";
-  groupArgs = lib.optionals cfg.dedicatedIp [
-    "--group"
-    "Dedicated_IP"
-  ];
-  connectArgs = lib.escapeShellArgs ([ "connect" ] ++ groupArgs);
-  autoConnectArgs = lib.escapeShellArgs (
-    [
-      "set"
-      "autoconnect"
-      "true"
-    ]
-    ++ groupArgs
-  );
+  intentTool = pkgs.writeShellScriptBin "phenix-vpn" ''
+    exec ${lib.getExe pkgs.python3} ${./nordvpn-reconcile.py} \
+      --state-dir /run/phenix-nordvpn --token-file ${lib.escapeShellArg tokenPath} \
+      --nordvpn ${nordvpn} --nmcli ${lib.getExe' pkgs.networkmanager "nmcli"} \
+      ${lib.optionalString cfg.dedicatedIp "--dedicated"} \
+      ${lib.optionalString cfg.connectByDefault "--start-enabled"} "$@"
+  '';
 in
 {
   options.phenix.nordvpn = {
@@ -55,6 +48,12 @@ in
       description = "NordVPN connection technology.";
     };
 
+    connectByDefault = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Start auto-connect enabled each boot; manual VPN choices last until reboot.";
+    };
+
     dedicatedIp = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -63,7 +62,17 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    environment.systemPackages = [ nordvpnPackage ];
+    assertions = [
+      {
+        assertion = config.networking.networkmanager.enable;
+        message = "phenix.nordvpn needs NetworkManager connectivity events.";
+      }
+    ];
+
+    environment.systemPackages = [
+      nordvpnPackage
+      intentTool
+    ];
 
     networking.firewall.checkReversePath = "loose";
 
@@ -111,8 +120,7 @@ in
       services = {
         nordvpnd = {
           description = "NordVPN daemon";
-          after = [ "network-online.target" ];
-          wants = [ "network-online.target" ];
+          after = [ "nordvpnd.socket" ];
           wantedBy = [ "multi-user.target" ];
           path =
             (with pkgs; [
@@ -142,45 +150,54 @@ in
           };
         };
 
-        nordvpn-bootstrap = {
-          description = "Apply the declarative NordVPN workstation settings";
+        phenix-nordvpn = {
+          description = "Apply NordVPN settings and reconcile VPN intent for the current boot";
           after = [
-            "network-online.target"
-            "nordvpnd.service"
-            "nordvpnd.socket"
-          ]
-          ++ networkManagerWaitOnline;
-          requires = [
+            "NetworkManager.service"
             "nordvpnd.service"
             "nordvpnd.socket"
           ];
-          wants = [ "network-online.target" ] ++ networkManagerWaitOnline;
+          wants = [
+            "NetworkManager.service"
+            "nordvpnd.service"
+          ];
+          requires = [ "nordvpnd.socket" ];
           wantedBy = [ "multi-user.target" ];
+          startLimitIntervalSec = 0;
 
           restartTriggers = [
             cfg.technology
             (toString cfg.dedicatedIp)
+            (toString cfg.connectByDefault)
           ];
 
-          path = [
-            pkgs.coreutils
-            pkgs.gnugrep
-          ];
+          path = [ pkgs.coreutils ];
 
           serviceConfig = {
-            Type = "oneshot";
-            RemainAfterExit = true;
+            Type = "simple";
             User = userName;
             SupplementaryGroups = [ daemonGroup ];
-            TimeoutStartSec = "2min";
+            # Keep intent during a service restart but never a machine reboot.
+            RuntimeDirectory = "phenix-nordvpn";
+            RuntimeDirectoryMode = "0700";
+            RuntimeDirectoryPreserve = "yes";
+            Restart = "on-failure";
+            RestartSec = 15;
           };
 
           script = ''
             set -euo pipefail
+            export LC_ALL=C
+
+            # On migration, turn off the vendor's persisted auto-connect as
+            # early as possible. It is checked again after account setup.
+            timeout 5 ${nordvpn} set autoconnect disabled >/dev/null 2>&1 || true
+            # Publish boot-scoped status even if daemon or credentials are unavailable.
+            ${lib.getExe' intentTool "phenix-vpn"} prepare-account
 
             last_error=""
             for attempt in $(seq 1 60); do
-              if output="$(${nordvpn} settings 2>&1)"; then
+              if output="$(timeout 5 ${nordvpn} settings 2>&1)"; then
                 break
               fi
               last_error="$output"
@@ -191,13 +208,8 @@ in
               sleep 1
             done
 
-            if ! ${nordvpn} account >/dev/null 2>&1; then
-              token="$(tr -d '\r\n' < ${lib.escapeShellArg tokenPath})"
-              ${nordvpn} login --token "$token"
-            fi
-
             nordvpn_set() {
-              output="$(${nordvpn} set "$@" 2>&1)" && {
+              output="$(timeout 10 ${nordvpn} set "$@" 2>&1)" && {
                 printf '%s\n' "$output"
                 return 0
               }
@@ -218,7 +230,7 @@ in
             }
 
             allowlist_add() {
-              output="$(${nordvpn} allowlist add "$@" 2>&1)" && {
+              output="$(timeout 10 ${nordvpn} allowlist add "$@" 2>&1)" && {
                 printf '%s\n' "$output"
                 return 0
               }
@@ -252,11 +264,13 @@ in
             allowlist_add subnet 224.0.0.0/24
             allowlist_add port 53317 protocol TCP
             allowlist_add port 53317 protocol UDP
-            ${nordvpn} ${autoConnectArgs}
-
-            if ! ${nordvpn} status | grep -q 'Status: Connected'; then
-              ${nordvpn} ${connectArgs}
-            fi
+            # Exactly one retry owner. Fail startup if the vendor reconnect
+            # setting cannot be disabled rather than installing two owners.
+            timeout 10 ${nordvpn} set autoconnect disabled || {
+              current="$(timeout 5 ${nordvpn} settings)"
+              [[ "$current" == *"Auto-connect: disabled"* ]] || exit 1
+            }
+            exec ${lib.getExe' intentTool "phenix-vpn"} run
           '';
         };
       };
