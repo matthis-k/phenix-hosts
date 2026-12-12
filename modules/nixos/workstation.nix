@@ -9,6 +9,7 @@
     (import ./sops.nix { inherit inputs; })
     (import ./nix-base.nix { inherit inputs; })
     ./localsend.nix
+    ./services/removable-media.nix
     ./services/nordvpn.nix
     ./locale-de-en.nix
     ./audio-pipewire.nix
