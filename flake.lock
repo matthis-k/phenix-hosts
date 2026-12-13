@@ -968,11 +968,11 @@
         "zen-flake": "zen-flake"
       },
       "locked": {
-        "lastModified": 1797153303,
-        "narHash": "sha256-RQ6TFBtOkM5v+JyTt3SO9oizFgjgBiLv+kJe9dLuGpQ=",
+        "lastModified": 1797160493,
+        "narHash": "sha256-j0wdTD6xwaZc+91yB/fLfne9k6C0L2qVIGngWs/8n7Y=",
         "owner": "matthis-k",
         "repo": "phenix-de",
-        "rev": "80c870c5c28e332bad6b17a2ff19aa0318698bdc",
+        "rev": "3ec8e4adf54d0d807673ab47aa0d4815261406bc",
         "type": "github"
       },
       "original": {
