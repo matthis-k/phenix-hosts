@@ -18,10 +18,15 @@ assert !laptop || settings.initial_session.command != settings.default_session.c
 assert cfg.programs.phenix-lock.enable && cfg.services.hypridle.enable;
 assert !cfg.security.pam.services.greetd.allowNullPassword;
 assert !cfg.security.pam.services.phenix-lock.allowNullPassword;
-assert !cfg.users.mutableUsers && account.password == null;
+assert account.password == null;
+assert cfg.users.mutableUsers == (laptop && !(builtins.pathExists hashFile));
 assert !cfg.services.openssh.settings.PasswordAuthentication;
 assert
-  if builtins.pathExists hashFile then
+  if cfg.users.mutableUsers then
+    account.hashedPassword == null
+    && account.hashedPasswordFile == null
+    && !(builtins.hasAttr hashName cfg.sops.secrets)
+  else if builtins.pathExists hashFile then
     account.hashedPassword == null
     && account.hashedPasswordFile == "/run/secrets-for-users/${hashName}"
     && secret.neededForUsers
