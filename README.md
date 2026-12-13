@@ -21,34 +21,32 @@ after disk unlock. The desktop starts at the greeter. Both return to the
 greeter after logout. To override the per-host default, set
 `services.displayManager.autoLogin.enable` in the host module.
 
-**Check the local authentication method before switching.** The shared
-`matthisk` module declares `hashedPassword = "!"` with immutable users.
-The initial session can start with this setting, but a password cannot
-unlock the session or sign in after logout. Disk unlock and SSH keys
-do not supply a local login password.
+**Provision local sign-in before switching.** Without the host's encrypted
+password hash, the immutable `matthisk` account keeps `hashedPassword = "!"`.
+The initial session can start, but the greeter and lock screen cannot accept
+a password. Disk unlock and SSH keys do not supply a local login password.
+An interactive `passwd` change is lost on the next activation.
 
-For a password-protected account, provision a SOPS-encrypted binary file
-containing the password hash and select it in the chosen host module.
-For example, once the encrypted file exists, change the second argument
-of `modules/nixos/hosts/laptop.nix` from `{ ... }:` to
-`{ config, lib, ... }:` and add these settings to its returned attribute set.
+From a trusted checkout of `phenix-hosts`, check the recipients in
+`.sops.yaml` and confirm that the host has the corresponding age key.
+Run the following for the laptop, substituting `desktop` in both commands
+for the desktop. Enter the new password twice at the private prompts.
 
-```nix
-sops.secrets.laptop_login_hash = {
-  sopsFile = ../../../secrets/laptop_login_hash;
-  format = "binary";
-  neededForUsers = true;
-  mode = "0400";
-};
-users.users.${config.phenix.user.name} = {
-  hashedPassword = lib.mkForce null;
-  hashedPasswordFile = config.sops.secrets.laptop_login_hash.path;
-};
+```sh
+nix shell --inputs-from . nixpkgs#mkpasswd nixpkgs#sops -c bash tools/prepare-login-hash laptop
+git add secrets/laptop_login_hash
 ```
 
-Keep plaintext passwords and unencrypted hashes out of Git and the Nix
-store. Verify sign-in from a separate local console before testing lock
-or logout. Enabling the password leaves the boot policy unchanged.
+The helper pipes a yescrypt hash directly to SOPS, refuses to replace an
+existing file and writes only ciphertext. Each host picks up its own file
+automatically. SOPS makes the hash available to root before user activation.
+SSH stays key-only. Keep passwords and unencrypted hashes out of Git and
+the Nix store.
+
+Use the checkout containing the staged file when building. For a pinned
+Phenix deployment, include the encrypted file in the Hosts revision and
+update the root input. Keep a working session or SSH recovery route open
+and verify a separate local console sign-in before locking or logging out.
 
 ## Module surfaces
 

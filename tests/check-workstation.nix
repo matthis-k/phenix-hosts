@@ -3,6 +3,10 @@ let
   dm = cfg.services.displayManager;
   settings = cfg.services.greetd.settings;
   laptop = cfg.networking.hostName == "matthisk-laptop-phenix";
+  account = cfg.users.users.${cfg.phenix.user.name};
+  hashName = if laptop then "laptop_login_hash" else "desktop_login_hash";
+  hashFile = ../secrets + "/${hashName}";
+  secret = cfg.sops.secrets.${hashName};
 in
 assert dm.phenix.enable && cfg.services.greetd.enable && !dm.sddm.enable;
 assert dm.defaultSession == "hyprland-uwsm";
@@ -14,6 +18,20 @@ assert !laptop || settings.initial_session.command != settings.default_session.c
 assert cfg.programs.phenix-lock.enable && cfg.services.hypridle.enable;
 assert !cfg.security.pam.services.greetd.allowNullPassword;
 assert !cfg.security.pam.services.phenix-lock.allowNullPassword;
+assert !cfg.users.mutableUsers && account.password == null;
+assert !cfg.services.openssh.settings.PasswordAuthentication;
+assert
+  if builtins.pathExists hashFile then
+    account.hashedPassword == null
+    && account.hashedPasswordFile == "/run/secrets-for-users/${hashName}"
+    && secret.neededForUsers
+    && secret.mode == "0400"
+    && secret.format == "binary"
+    && builtins.baseNameOf secret.sopsFile == hashName
+  else
+    account.hashedPassword == "!"
+    && account.hashedPasswordFile == null
+    && !(builtins.hasAttr hashName cfg.sops.secrets);
 assert cfg.services.xserver.xkb.layout == "de";
 assert
   cfg.systemd.services.greetd.environment.XKB_DEFAULT_LAYOUT == cfg.services.xserver.xkb.layout;

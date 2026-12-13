@@ -36,17 +36,25 @@ in
     };
     "maintenance-check-hosts" = {
       packages = [
+        pkgs.age
+        pkgs.bash
+        pkgs.coreutils
         pkgs.git
+        pkgs.gnugrep
+        pkgs.mkpasswd
         pkgs.nix
+        pkgs.sops
       ];
       exec = ''
         ${root}
+        set -e
         nix build --accept-flake-config --impure --no-link --expr \
           'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.matthisk-laptop-phenix) pkgs; }'
         for host in matthisk-laptop-phenix matthisk-desktop-phenix; do
           nix eval --accept-flake-config --impure --raw ".#nixosConfigurations.$host.config" \
             --apply 'import ./tests/check-workstation.nix' >/dev/null
         done
+        bash tests/check-login-hash.sh
       '';
     };
     "maintenance-check-nordvpn" = {

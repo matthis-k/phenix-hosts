@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Run from the phenix-hosts checkout. Only encrypted output reaches disk.
+set +x
+set +a
+set -euo pipefail
+umask 077
+unset first second
+
+if [[ $# != 1 || ( $1 != laptop && $1 != desktop ) ]]; then
+  echo "Usage: bash tools/prepare-login-hash laptop|desktop" >&2
+  exit 2
+fi
+file="secrets/${1}_login_hash"
+if [[ ! -f .sops.yaml || ! -d secrets || -e $file || -L $file ]]; then
+  echo "Run inside phenix-hosts and choose a host without an existing login hash." >&2
+  exit 1
+fi
+
+IFS= read -rs -p "New local login password for $1: " first
+printf '\n' >&2
+IFS= read -rs -p "Repeat password: " second
+printf '\n' >&2
+if [[ -z $first || $first != "$second" ]]; then
+  echo "The passwords must match and be nonempty." >&2
+  exit 1
+fi
+
+tmp=$(mktemp "secrets/.login-XXXXXXXX")
+trap 'rm -f -- "$tmp"' EXIT
+printf '%s\n' "$first" | mkpasswd --stdin --method=yescrypt |
+  sops encrypt --input-type binary --output-type binary --filename-override "$file" > "$tmp"
+unset first second
+test -s "$tmp"
+ln -- "$tmp" "$file"
+echo "Created $file. Stage the encrypted file in the host checkout to include it in the flake."
