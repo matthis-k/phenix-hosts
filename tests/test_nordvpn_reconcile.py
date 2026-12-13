@@ -49,6 +49,36 @@ class Fake:
         return "done" if self.succeed else self.issue
 
 
+class LocalAllowlistTests(unittest.TestCase):
+    def test_silent_vendor_timeout_does_not_block_reconciler(self):
+        helper = SOURCE.with_name("nordvpn-allowlist.sh")
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", """
+source "$1"
+timeout() {
+    shift
+    case "$*" in
+        *'port 5353 protocol UDP') echo "Port 5353 (UDP) is already on the allowlist."; return 1 ;;
+        *'subnet 224.0.0.0/24') return 124 ;;
+        *) printf '%s\n' "$*";;
+    esac
+}
+nordvpn_local_allowlist fake-nordvpn
+echo "reconciler reached"
+""", "test", str(helper)],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn("already on the allowlist", result.stdout)
+        self.assertIn("port 53317 protocol TCP", result.stdout)
+        self.assertIn("port 53317 protocol UDP", result.stdout)
+        self.assertIn("reconciler reached", result.stdout)
+        self.assertEqual(
+            result.stderr,
+            "NordVPN local allowlist rule not applied (subnet 224.0.0.0/24; "
+            "exit 124): no CLI output\n",
+        )
+
+
 class ReconcileTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
