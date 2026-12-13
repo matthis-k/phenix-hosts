@@ -1,8 +1,7 @@
 {
-  boot = {
-    initrd.systemd.enable = true;
-    plymouth.enable = true;
+  imports = [ ./common.nix ];
 
+  boot = {
     loader = {
       efi.canTouchEfiVariables = true;
       grub = {
