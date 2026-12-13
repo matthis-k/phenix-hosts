@@ -1,5 +1,5 @@
 { inputs, inventory }:
-{ config, ... }:
+{ config, lib, ... }:
 {
   imports = [
     inputs.disko.nixosModules.disko
@@ -31,7 +31,10 @@
   };
 
   services.displayManager = {
-    autoLogin.enable = false;
+    autoLogin = {
+      enable = lib.mkDefault false;
+      user = lib.mkDefault config.phenix.user.name;
+    };
     phenix.enable = true;
   };
 
