@@ -41,6 +41,8 @@ in
       ];
       exec = ''
         ${root}
+        nix build --accept-flake-config --impure --no-link --expr \
+          'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.matthisk-laptop-phenix) pkgs; }'
         for host in matthisk-laptop-phenix matthisk-desktop-phenix; do
           nix eval --accept-flake-config --raw \
             ".#nixosConfigurations.$host.config.system.build.toplevel.drvPath" >/dev/null
