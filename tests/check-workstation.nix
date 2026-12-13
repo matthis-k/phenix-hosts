@@ -19,7 +19,7 @@ assert cfg.programs.phenix-lock.enable && cfg.services.hypridle.enable;
 assert !cfg.security.pam.services.greetd.allowNullPassword;
 assert !cfg.security.pam.services.phenix-lock.allowNullPassword;
 assert account.password == null;
-assert cfg.users.mutableUsers == (laptop && !(builtins.pathExists hashFile));
+assert cfg.users.mutableUsers == !(builtins.pathExists hashFile);
 assert !cfg.services.openssh.settings.PasswordAuthentication;
 assert
   if cfg.users.mutableUsers then

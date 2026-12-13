@@ -25,18 +25,22 @@ for role in laptop desktop; do
   sops decrypt --input-type binary --output-type binary "$file" | grep -Eq '^\$y\$[^: ]+$'
   if prepare "$role" </dev/null; then exit 1; fi
 done
-mv secrets/laptop_login_hash "$tmp/laptop_login_hash"
 
 # Only the format matters for unrelated binary SOPS inputs during evaluation.
 for name in home_network_id github_id github_token nordvpn_token; do
   cp secrets/desktop_login_hash "secrets/$name"
 done
 for role in laptop desktop; do
+  mv "secrets/${role}_login_hash" "$tmp/"
+done
+for role in laptop desktop; do
   nix eval --accept-flake-config --impure --raw "path:$PWD#nixosConfigurations.matthisk-$role-phenix.config" \
     --apply 'import ./tests/check-workstation.nix' >/dev/null
 done
 
-# Verify that providing a hash is an opt-in, not necessary for laptop sign-in.
-mv "$tmp/laptop_login_hash" secrets/laptop_login_hash
-nix eval --accept-flake-config --impure --raw "path:$PWD#nixosConfigurations.matthisk-laptop-phenix.config" \
-  --apply 'import ./tests/check-workstation.nix' >/dev/null
+# Verify declarative passwords are optional on both hosts.
+for role in laptop desktop; do
+  mv "$tmp/${role}_login_hash" secrets/
+  nix eval --accept-flake-config --impure --raw "path:$PWD#nixosConfigurations.matthisk-$role-phenix.config" \
+    --apply 'import ./tests/check-workstation.nix' >/dev/null
+done
