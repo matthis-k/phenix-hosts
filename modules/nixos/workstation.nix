@@ -35,7 +35,7 @@
       # The laptop is encrypted and uses automatic session startup after unlock.
       # Keep the desktop's login policy unchanged unless explicitly enabled.
       enable = lib.mkDefault (config.phenix.host.role == "laptop");
-      user = config.phenix.user.name;
+      user = lib.mkDefault config.phenix.user.name;
     };
     phenix.enable = true;
   };
