@@ -1,6 +1,8 @@
 { pkgs, ... }:
 let
   root = ''repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"; cd "$repo_root"'';
+  # Cross-repository validation for the pending desktop authentication change.
+  desktopOverride = "--override-input phenix-de github:matthis-k/phenix-de/80c870c5c28e332bad6b17a2ff19aa0318698bdc --no-write-lock-file";
   nixSources = "find . -type f -name '*.nix' -not -path './.git/*' -not -path './.devenv/*' -not -path './result*/*'";
 in
 {
@@ -30,9 +32,14 @@ in
     "maintenance-check-flake" = {
       packages = [
         pkgs.git
+        pkgs.jq
         pkgs.nix
       ];
-      exec = "${root}; nix flake check --accept-flake-config --print-build-logs --keep-going";
+      exec = ''
+        ${root}
+        nix flake metadata --accept-flake-config --json ${desktopOverride} | jq -c '.locks.nodes["phenix-de"].locked'
+        nix flake check --accept-flake-config --print-build-logs --keep-going ${desktopOverride}
+      '';
     };
     "maintenance-check-hosts" = {
       packages = [
@@ -44,7 +51,7 @@ in
         nix build --accept-flake-config --impure --no-link --expr \
           'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.matthisk-laptop-phenix) pkgs; }'
         for host in matthisk-laptop-phenix matthisk-desktop-phenix; do
-          nix eval --accept-flake-config --raw \
+          nix eval --accept-flake-config --raw ${desktopOverride} \
             ".#nixosConfigurations.$host.config.system.build.toplevel.drvPath" >/dev/null
         done
       '';
