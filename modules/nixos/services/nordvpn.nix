@@ -229,22 +229,9 @@ in
               return 1
             }
 
-            allowlist_add() {
-              output="$(timeout 10 ${nordvpn} allowlist add "$@" 2>&1)" && {
-                printf '%s\n' "$output"
-                return 0
-              }
-
-              case "$output" in
-                *"already allowlisted"*)
-                  printf '%s\n' "$output"
-                  return 0
-                  ;;
-              esac
-
-              printf '%s\n' "$output" >&2
-              return 1
-            }
+            # These local-discovery exceptions are optional. A missing
+            # exception leaves traffic subject to the existing VPN policy.
+            ${builtins.readFile ./nordvpn-allowlist.sh}
 
             nordvpn_set technology ${lib.escapeShellArg cfg.technology}
             nordvpn_set firewall enabled
@@ -260,16 +247,13 @@ in
             nordvpn_set virtual-location enabled
             nordvpn_set post-quantum disabled
             nordvpn_set dns false
-            allowlist_add port 5353 protocol UDP
-            allowlist_add subnet 224.0.0.0/24
-            allowlist_add port 53317 protocol TCP
-            allowlist_add port 53317 protocol UDP
             # Exactly one retry owner. Fail startup if the vendor reconnect
             # setting cannot be disabled rather than installing two owners.
             timeout 10 ${nordvpn} set autoconnect disabled || {
               current="$(timeout 5 ${nordvpn} settings)"
               [[ "$current" == *"Auto-connect: disabled"* ]] || exit 1
             }
+            nordvpn_local_allowlist ${nordvpn}
             exec ${lib.getExe' intentTool "phenix-vpn"} run
           '';
         };

@@ -44,10 +44,18 @@ in
         nix build --accept-flake-config --impure --no-link --expr \
           'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.matthisk-laptop-phenix) pkgs; }'
         for host in matthisk-laptop-phenix matthisk-desktop-phenix; do
-          nix eval --accept-flake-config --raw \
-            ".#nixosConfigurations.$host.config.system.build.toplevel.drvPath" >/dev/null
+          nix eval --accept-flake-config --impure --raw ".#nixosConfigurations.$host.config" \
+            --apply 'import ./tests/check-workstation.nix' >/dev/null
         done
       '';
+    };
+    "maintenance-check-nordvpn" = {
+      packages = [
+        pkgs.bash
+        pkgs.git
+        pkgs.python3
+      ];
+      exec = "${root}; python3 -m unittest discover -s tests -p test_nordvpn_reconcile.py";
     };
     "maintenance-check-agent-boundary" = {
       packages = [ pkgs.git ];
@@ -91,6 +99,7 @@ in
     "maintenance:deadnix".exec = "maintenance-check-deadnix";
     "maintenance:flake".exec = "maintenance-check-flake";
     "maintenance:hosts".exec = "maintenance-check-hosts";
+    "maintenance:nordvpn".exec = "maintenance-check-nordvpn";
     "maintenance:agent-boundary".exec = "maintenance-check-agent-boundary";
 
     "maintenance:check" = {
@@ -101,6 +110,7 @@ in
         "maintenance:deadnix"
         "maintenance:flake"
         "maintenance:hosts"
+        "maintenance:nordvpn"
         "maintenance:agent-boundary"
       ];
       before = [ "devenv:enterTest" ];
