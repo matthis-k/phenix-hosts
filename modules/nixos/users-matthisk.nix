@@ -10,9 +10,9 @@ let
   account = config.users.users.${user.name};
 in
 {
-  # Preserve an existing local laptop password unless the owner supplies a
+  # Preserve an existing local password unless the owner supplies a
   # declarative hash. An explicit standard NixOS setting takes precedence.
-  users.mutableUsers = lib.mkDefault (config.phenix.host.role == "laptop" && !provisioned);
+  users.mutableUsers = lib.mkDefault (!provisioned);
 
   warnings =
     lib.optional

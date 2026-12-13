@@ -21,16 +21,16 @@ after disk unlock. The desktop starts at the greeter. Both return to the
 greeter after logout. To override the per-host default, set
 `services.displayManager.autoLogin.enable` in the host module.
 
-**Laptop default: use the normal local password.** If there is no encrypted
-laptop login hash, the NixOS setting `users.mutableUsers` defaults to true.
+**Default: use the normal local password.** If there is no encrypted
+host login hash, the NixOS setting `users.mutableUsers` defaults to true.
 A password set with `passwd` is then preserved across rebuilds. If the
 account was previously locked, set a password from a working session with
 `sudo passwd matthisk` before relying on sign-in or locking. Disk unlock and
 SSH keys are not local login passwords.
 
-**Optional declarative password.** Providing the encrypted laptop hash
-defaults `users.mutableUsers` back to false. The desktop continues to use
-declarative users. An explicit NixOS `users.mutableUsers` value overrides
+**Optional declarative password.** Providing an encrypted host hash
+defaults `users.mutableUsers` back to false. An explicit NixOS
+`users.mutableUsers` value overrides
 these defaults. From a trusted `phenix-hosts` checkout, check the recipients
 in `.sops.yaml` and confirm the host has the corresponding age key. For
 the desktop, substitute `desktop` below. Enter the password twice at the
