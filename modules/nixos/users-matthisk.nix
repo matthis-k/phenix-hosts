@@ -6,15 +6,19 @@ let
   loginHashName = "${config.phenix.host.role}_login_hash";
   loginHashFile = ../../secrets + "/${loginHashName}";
   provisioned = config.phenix.sops.enable && builtins.pathExists loginHashFile;
+  managedHash = !config.users.mutableUsers && provisioned;
   account = config.users.users.${user.name};
 in
 {
-  users.mutableUsers = false;
+  # Preserve an existing local laptop password unless the owner supplies a
+  # declarative hash. An explicit standard NixOS setting takes precedence.
+  users.mutableUsers = lib.mkDefault (config.phenix.host.role == "laptop" && !provisioned);
 
   warnings =
     lib.optional
       (
         (config.services.displayManager.phenix.enable or false)
+        && !config.users.mutableUsers
         && account.hashedPassword == "!"
         && account.hashedPasswordFile == null
       )
@@ -22,9 +26,9 @@ in
 
   users.users.${user.name} = {
     isNormalUser = true;
-    # Keep an unprovisioned account locked. Initial-session login is independent.
-    hashedPassword = lib.mkIf (!provisioned) "!";
-    hashedPasswordFile = lib.mkIf provisioned config.sops.secrets.${loginHashName}.path;
+    # Leave mutable accounts entirely to passwd and the system PAM stack.
+    hashedPassword = lib.mkIf (!config.users.mutableUsers && !managedHash) "!";
+    hashedPasswordFile = lib.mkIf managedHash config.sops.secrets.${loginHashName}.path;
     description = user.name;
     openssh.authorizedKeys.keys = [ homeNetworkPublicKey ];
     extraGroups = [
@@ -44,7 +48,7 @@ in
   };
 
   sops.secrets = {
-    ${loginHashName} = lib.mkIf provisioned {
+    ${loginHashName} = lib.mkIf managedHash {
       format = "binary";
       mode = "0400";
       neededForUsers = true;
