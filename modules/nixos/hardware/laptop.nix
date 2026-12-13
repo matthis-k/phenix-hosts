@@ -16,7 +16,8 @@
         "ahci"
         "sd_mod"
       ];
-      kernelModules = [ ];
+      # Load the Intel graphics driver before the encrypted-root prompt.
+      kernelModules = [ "i915" ];
     };
     kernelModules = [ "kvm-intel" ];
     extraModulePackages = [ ];

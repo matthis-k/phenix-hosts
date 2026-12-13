@@ -1,15 +1,9 @@
 { pkgs, ... }:
 {
-  boot = {
-    initrd = {
-      systemd.enable = true;
-      verbose = false;
-    };
+  imports = [ ./common.nix ];
 
-    plymouth = {
-      enable = true;
-      font = "${pkgs.nerd-fonts.hack}/share/fonts/truetype/NerdFonts/Hack/HackNerdFontMono-Regular.ttf";
-    };
+  boot = {
+    plymouth.font = "${pkgs.nerd-fonts.hack}/share/fonts/truetype/NerdFonts/Hack/HackNerdFontMono-Regular.ttf";
 
     loader = {
       efi.canTouchEfiVariables = true;
