@@ -49,6 +49,14 @@ in
         done
       '';
     };
+    "maintenance-check-nordvpn" = {
+      packages = [
+        pkgs.bash
+        pkgs.git
+        pkgs.python3
+      ];
+      exec = "${root}; python3 -m unittest discover -s tests -p test_nordvpn_reconcile.py";
+    };
     "maintenance-check-agent-boundary" = {
       packages = [ pkgs.git ];
       exec = ''
@@ -91,6 +99,7 @@ in
     "maintenance:deadnix".exec = "maintenance-check-deadnix";
     "maintenance:flake".exec = "maintenance-check-flake";
     "maintenance:hosts".exec = "maintenance-check-hosts";
+    "maintenance:nordvpn".exec = "maintenance-check-nordvpn";
     "maintenance:agent-boundary".exec = "maintenance-check-agent-boundary";
 
     "maintenance:check" = {
@@ -101,6 +110,7 @@ in
         "maintenance:deadnix"
         "maintenance:flake"
         "maintenance:hosts"
+        "maintenance:nordvpn"
         "maintenance:agent-boundary"
       ];
       before = [ "devenv:enterTest" ];
