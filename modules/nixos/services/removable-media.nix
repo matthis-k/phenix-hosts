@@ -1,21 +1,6 @@
 { pkgs, ... }:
 let
-  prepareMedia = pkgs.writeShellApplication {
-    name = "prepare-user-media";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.acl
-    ];
-    text = ''
-      user="$(id -nu -- "$1")"
-      dir="/run/media/$user"
-
-      mkdir -p -m 0755 /run/media
-      mkdir -p -m 0750 "$dir"
-      # Match UDisks: root owns the mount directory; the user may list/traverse it.
-      setfacl -m "u:$1:rx" "$dir"
-    '';
-  };
+  prepareMedia = import ../../../packages/prepare-user-media.nix { inherit pkgs; };
 in
 {
   services.udisks2 = {
