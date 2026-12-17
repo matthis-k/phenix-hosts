@@ -73,10 +73,9 @@ Primary Home Manager modules:
 - `homeModules.devTools`
 - `homeModules.git`
 
-`homeModules.matthisk` installs the Neovim frontend and the configured
-`phenix-harness` product. The Harness supplies Phenix policy, orchestration, routing,
-and skills; `phenix-conductor` supplies the headless runtime. Hosts do not install a
-separate Pi/OpenCode agent runtime.
+`homeModules.matthisk` installs the Phenix Neovim frontend. Its AI integration is
+provided by the Neovim distribution and its own pinned dependencies; the retired
+standalone runtime and harness are no longer host inputs.
 
 `homeModules.devTools` provides a configurable, language-agnostic terminal and
 development toolkit under `phenix.devTools`. Its defaults cover Unix text and file

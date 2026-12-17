@@ -8,7 +8,6 @@
 }:
 let
   system = pkgs.stdenv.hostPlatform.system;
-  harnessPackage = inputs.phenix-harness.packages.${system}.default;
   enableRuntimeLuaImport =
     osConfig != null
     && lib.attrByPath [
@@ -64,7 +63,6 @@ in
       packages = [
         phenixCli
         inputs.phenix-nvim.packages.${system}.nvim-nix
-        harnessPackage
       ];
 
       file.".config/hypr/nix-import.lua" = lib.mkIf enableRuntimeLuaImport {
