@@ -12,3 +12,4 @@ result-*
 *.log
 *.log.*
 .maintenance-trigger
+__pycache__/

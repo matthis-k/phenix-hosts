@@ -1,6 +1,10 @@
 {
   flake-file.inputs = {
-    phenix-pins.url = "github:matthis-k/phenix-pins";
+    phenix-pins = {
+      url = "github:matthis-k/phenix-pins";
+      inputs.phenix-flake-ci.follows = "phenix-flake-ci";
+    };
+    phenix-flake-ci.url = "github:matthis-k/phenix-flake-ci";
 
     flake-file.follows = "phenix-pins/flake-file";
     flake-parts.follows = "phenix-pins/flake-parts";
@@ -14,6 +18,7 @@
       url = "github:matthis-k/phenix-de";
       inputs = {
         phenix-pins.follows = "phenix-pins";
+        phenix-flake-ci.follows = "phenix-flake-ci";
         flake-parts.follows = "flake-parts";
         home-manager.follows = "home-manager";
       };
@@ -23,7 +28,9 @@
       url = "github:matthis-k/phenix-nvim";
       inputs = {
         phenix-pins.follows = "phenix-pins";
+        phenix-flake-ci.follows = "phenix-flake-ci";
         flake-parts.follows = "flake-parts";
+        phenix-ai-nvim.inputs.phenix-ai-fbp.inputs.phenix-flake-ci.follows = "phenix-flake-ci";
       };
     };
 

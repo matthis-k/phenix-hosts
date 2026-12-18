@@ -85,13 +85,14 @@ Language-specific toolchains and linters remain in repository dev shells.
 
 ## Development
 
-Repository maintenance is defined in standalone `maintenance.nix` modules. Each
-command receives only its declared package dependencies; the project flake remains
-independent from devenv.
+Repository maintenance is defined through the shared `phenix-flake-ci` interface
+in `modules/development.nix`. Each command receives only its declared package
+dependencies; generated CI invokes command-scoped outputs.
 
 ```console
 nix develop
-devenv test
-devenv tasks run maintenance:check
-devenv tasks run maintenance:fix
+nix run .#phenix-maintenance -- all
+nix run .#phenix-maintenance -- check
+nix run .#phenix-maintenance -- test
+nix run .#phenix-maintenance -- fix
 ```
