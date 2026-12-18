@@ -1,18 +1,288 @@
-_: {
+{ inputs, ... }:
+{
   perSystem =
-    { pkgs, ... }:
+    { pkgs, system, ... }:
+    let
+      maintenanceLib = inputs.phenix-flake-ci.lib;
+      repositoryRoot = ''
+        repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+        cd "$repo_root"
+      '';
+
+      sourceCi = {
+        enable = true;
+        stage = "source";
+        name = "Source";
+        timeoutMinutes = 30;
+      };
+      productCi = {
+        enable = true;
+        stage = "product";
+        name = "Product";
+        timeoutMinutes = 120;
+        needs = [ "source" ];
+      };
+
+      maintenance = maintenanceLib.mkMaintenance {
+        name = "maintenance";
+        description = "Phenix host configuration maintenance";
+        ci.github = {
+          enable = true;
+          outputName = "phenix-maintenance";
+        };
+        commands = {
+          all = {
+            description = "Run the complete validation graph";
+            exec = ''
+              "$0" check
+              "$0" test
+            '';
+          };
+
+          check = {
+            description = "Run source validation";
+            order = [
+              "nix-format"
+              "statix"
+              "deadnix"
+              "actionlint"
+              "workflow-sync"
+            ];
+            commands = {
+              nix-format = {
+                description = "Nix formatting";
+                ci = sourceCi // {
+                  stepName = "Nix formatting";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.findutils
+                  pkgs.git
+                  pkgs.nixfmt
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  find . -type f -name '*.nix' \
+                    -not -path './.git/*' \
+                    -not -path './devenv/*' \
+                    -not -path './result*/*' \
+                    -print0 |
+                    xargs -0 -r nixfmt --check
+                '';
+              };
+
+              statix = {
+                description = "Nix static analysis";
+                ci = sourceCi // {
+                  stepName = "Statix";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.git
+                  pkgs.statix
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  statix check --ignore '.git/**'
+                '';
+              };
+
+              deadnix = {
+                description = "Unused Nix code";
+                ci = sourceCi // {
+                  stepName = "Deadnix";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.deadnix
+                  pkgs.git
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  deadnix --fail --no-lambda-arg --no-lambda-pattern-names
+                '';
+              };
+
+              actionlint = {
+                description = "GitHub Actions syntax";
+                ci = sourceCi // {
+                  stepName = "Actionlint";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.actionlint
+                  pkgs.findutils
+                  pkgs.git
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  find .github/workflows -type f \
+                    \( -name '*.yml' -o -name '*.yaml' \) -print0 |
+                    xargs -0 -r actionlint
+                '';
+              };
+
+              workflow-sync = {
+                description = "Committed workflow matches the maintenance declaration";
+                ci = sourceCi // {
+                  stepName = "Generated workflow";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.diffutils
+                  pkgs.git
+                  pkgs.nix
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  system="$(nix eval --impure --raw --expr builtins.currentSystem)"
+                  generated="$(mktemp)"
+                  trap 'rm -f "$generated"' EXIT
+                  nix eval --raw \
+                    ".#packages.$system.phenix-maintenance.phenixMaintenance.ci.github.workflow" \
+                    > "$generated"
+                  diff -u .github/workflows/ci.yml "$generated"
+                '';
+              };
+            };
+          };
+
+          test = {
+            description = "Run host and product acceptance checks";
+            order = [
+              "flake"
+              "hosts"
+              "nordvpn"
+              "agent-boundary"
+            ];
+            commands = {
+              flake = {
+                description = "Evaluate the complete flake";
+                ci = productCi // {
+                  stepName = "Flake check";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.git
+                  pkgs.nix
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  nix flake check --accept-flake-config --print-build-logs --keep-going
+                '';
+              };
+
+              hosts = {
+                description = "Evaluate host configurations and login media checks";
+                ci = productCi // {
+                  stepName = "Host and media checks";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.age
+                  pkgs.bash
+                  pkgs.coreutils
+                  pkgs.git
+                  pkgs.gnugrep
+                  pkgs.mkpasswd
+                  pkgs.nix
+                  pkgs.sops
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  set -e
+                  nix build --accept-flake-config --impure --no-link --expr \
+                    'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.matthisk-laptop-phenix) pkgs; }'
+                  for host in matthisk-laptop-phenix matthisk-desktop-phenix; do
+                    nix eval --accept-flake-config --impure --raw ".#nixosConfigurations.$host.config" \
+                      --apply 'import ./tests/check-workstation.nix' >/dev/null
+                  done
+                  bash tests/check-login-hash.sh
+                '';
+              };
+
+              nordvpn = {
+                description = "Run NordVPN reconciliation tests";
+                ci = productCi // {
+                  stepName = "NordVPN reconciliation";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.bash
+                  pkgs.git
+                  pkgs.python3
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  python3 -m unittest discover -s tests -p test_nordvpn_reconcile.py
+                '';
+              };
+
+              agent-boundary = {
+                description = "Reject retired runtime references";
+                ci = productCi // {
+                  stepName = "Agent boundary";
+                };
+                runtimeInputs = pkgs: [ pkgs.git ];
+                exec = ''
+                  ${repositoryRoot}
+                  legacy_agent="$(printf 'phenix-agent-%s' 'harness')"
+                  legacy_opencode="$(printf 'phenix-%s' 'opencode')"
+                  legacy_pi="$(printf 'pi-%s' 'src')"
+                  for legacy in "$legacy_agent" "$legacy_opencode" "$legacy_pi"; do
+                    if git grep -nF "$legacy" -- . ':(exclude).github/workflows/**'; then
+                      echo "retired runtime reference found: $legacy" >&2
+                      exit 1
+                    fi
+                  done
+                '';
+              };
+            };
+          };
+
+          fix = {
+            description = "Apply deterministic Nix normalization";
+            runtimeInputs = pkgs: [
+              pkgs.deadnix
+              pkgs.findutils
+              pkgs.git
+              pkgs.nixfmt
+              pkgs.statix
+            ];
+            exec = ''
+              ${repositoryRoot}
+              statix fix
+              deadnix --edit --no-lambda-arg --no-lambda-pattern-names
+              find . -type f -name '*.nix' \
+                -not -path './.git/*' \
+                -print0 |
+                xargs -0 -r nixfmt
+            '';
+          };
+        };
+      };
+
+      maintenancePackage = maintenanceLib.mkMaintenancePackage {
+        inherit pkgs maintenance;
+      };
+      maintenanceOutputs = maintenanceLib.mkMaintenanceOutputs {
+        inherit maintenance;
+        systems = [ system ];
+        pkgsFor = _: pkgs;
+        outputName = "phenix-maintenance";
+      };
+    in
     {
+      packages = maintenanceOutputs.packages.${system};
+      apps = maintenanceOutputs.apps.${system};
+
       devShells.default = pkgs.mkShell {
         name = "phenix-hosts-dev";
-        packages = with pkgs; [
-          devenv
-          git
-          nix
+        packages = [
+          pkgs.git
+          pkgs.nix
+          maintenancePackage.package
         ];
         shellHook = ''
+          ${maintenancePackage.shellHook}
+
           echo "phenix-hosts dev shell"
-          echo "  maintenance: devenv test"
-          echo "  fixes:       devenv tasks run maintenance:fix"
+          echo "  all:    maintenance all"
+          echo "  check:  maintenance check"
+          echo "  test:   maintenance test"
+          echo "  fixes:  maintenance fix"
         '';
       };
     };

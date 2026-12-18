@@ -18,17 +18,24 @@
       inputs = {
         flake-parts.follows = "flake-parts";
         home-manager.follows = "home-manager";
+        phenix-flake-ci.follows = "phenix-flake-ci";
         phenix-pins.follows = "phenix-pins";
       };
     };
+    phenix-flake-ci.url = "github:matthis-k/phenix-flake-ci";
     phenix-nvim = {
       url = "github:matthis-k/phenix-nvim";
       inputs = {
         flake-parts.follows = "flake-parts";
+        phenix-ai-nvim.inputs.phenix-ai-fbp.inputs.phenix-flake-ci.follows = "phenix-flake-ci";
+        phenix-flake-ci.follows = "phenix-flake-ci";
         phenix-pins.follows = "phenix-pins";
       };
     };
-    phenix-pins.url = "github:matthis-k/phenix-pins";
+    phenix-pins = {
+      url = "github:matthis-k/phenix-pins";
+      inputs.phenix-flake-ci.follows = "phenix-flake-ci";
+    };
     sops-nix.follows = "phenix-pins/sops-nix";
   };
 }
