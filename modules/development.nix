@@ -206,7 +206,7 @@
                 ];
                 exec = ''
                   ${repositoryRoot}
-                  python3 -m unittest discover -s tests -p test_nordvpn_reconcile.py
+                  python3 -B -m unittest discover -s tests -p test_nordvpn_reconcile.py
                 '';
               };
 
