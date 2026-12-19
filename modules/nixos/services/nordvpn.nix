@@ -11,6 +11,15 @@ let
   daemonUser = "nordvpn";
   daemonGroup = "nordvpn";
 
+  openvpnTemplate = pkgs.fetchurl {
+    url = "https://downloads.nordcdn.com/configs/templates/ovpn/1.0/template.xslt";
+    hash = "sha256-1u0mN2EYiiFc4wK2n+C3O23HlvWTUgbFbS+eFpTABjU=";
+  };
+  openvpnXorTemplate = pkgs.fetchurl {
+    url = "https://downloads.nordcdn.com/configs/templates/ovpn_xor/1.1/template.xslt";
+    hash = "sha256-zhlNnMT+MBb5IREIUfeaF6Nngmhb8Y5qK8YFLkXjX/Q=";
+  };
+
   nordvpnPackage =
     let
       cli = pkgs.nordvpn.cli.overrideAttrs (old: {
@@ -124,6 +133,7 @@ in
           wantedBy = [ "multi-user.target" ];
           path =
             (with pkgs; [
+              coreutils
               e2fsprogs
               iproute2
               libxslt
@@ -132,6 +142,11 @@ in
               wireguard-tools
             ])
             ++ [ nordvpnPackage ];
+          preStart = lib.optionalString (cfg.technology == "OPENVPN") ''
+            install -d -m 0700 /var/lib/nordvpn/data
+            install -m 0600 ${openvpnTemplate} /var/lib/nordvpn/data/ovpn_template.xslt
+            install -m 0600 ${openvpnXorTemplate} /var/lib/nordvpn/data/ovpn_xor_template.xslt
+          '';
           serviceConfig = {
             AmbientCapabilities = "CAP_NET_ADMIN";
             CapabilityBoundingSet = "CAP_NET_ADMIN";
