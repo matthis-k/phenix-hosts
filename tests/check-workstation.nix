@@ -1,13 +1,18 @@
-cfg:
+role: configurations:
 let
+  host = (import ../modules/inventory.nix).hosts.${role};
+  cfg = configurations.${host.hostName}.config;
   dm = cfg.services.displayManager;
   settings = cfg.services.greetd.settings;
-  laptop = cfg.networking.hostName == "matthisk-laptop-phenix";
+  laptop = host.role == "laptop";
   account = cfg.users.users.${cfg.phenix.user.name};
   hashName = if laptop then "laptop_login_hash" else "desktop_login_hash";
   hashFile = ../secrets + "/${hashName}";
   secret = cfg.sops.secrets.${hashName};
 in
+assert host.role == role && (laptop || role == "desktop");
+assert cfg.phenix.host.role == host.role;
+assert cfg.networking.hostName == host.hostName;
 assert dm.phenix.enable && cfg.services.greetd.enable && !dm.sddm.enable;
 assert dm.defaultSession == "hyprland-uwsm";
 assert dm.autoLogin.enable == laptop;

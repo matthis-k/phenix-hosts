@@ -3,6 +3,7 @@
   perSystem =
     { pkgs, system, ... }:
     let
+      inherit (import ./inventory.nix) hosts;
       maintenanceLib = inputs.phenix-flake-ci.lib;
       repositoryRoot = ''
         repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -185,10 +186,10 @@
                   ${repositoryRoot}
                   set -e
                   nix build --accept-flake-config --impure --no-link --expr \
-                    'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.matthisk-laptop-phenix) pkgs; }'
-                  for host in matthisk-laptop-phenix matthisk-desktop-phenix; do
-                    nix eval --accept-flake-config --impure --raw ".#nixosConfigurations.$host.config" \
-                      --apply 'import ./tests/check-workstation.nix' >/dev/null
+                    'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.${hosts.laptop.hostName}) pkgs; }'
+                  for role in laptop desktop; do
+                    nix eval --accept-flake-config --impure --raw .#nixosConfigurations \
+                      --apply "import ./tests/check-workstation.nix \"$role\"" >/dev/null
                   done
                   bash tests/check-login-hash.sh
                 '';

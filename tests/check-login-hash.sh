@@ -33,14 +33,16 @@ done
 for role in laptop desktop; do
   mv "secrets/${role}_login_hash" "$tmp/"
 done
+check_workstation() {
+  nix eval --accept-flake-config --impure --raw "path:$PWD#nixosConfigurations" \
+    --apply "import ./tests/check-workstation.nix \"$1\"" >/dev/null
+}
 for role in laptop desktop; do
-  nix eval --accept-flake-config --impure --raw "path:$PWD#nixosConfigurations.matthisk-$role-phenix.config" \
-    --apply 'import ./tests/check-workstation.nix' >/dev/null
+  check_workstation "$role"
 done
 
 # Verify declarative passwords are optional on both hosts.
 for role in laptop desktop; do
   mv "$tmp/${role}_login_hash" secrets/
-  nix eval --accept-flake-config --impure --raw "path:$PWD#nixosConfigurations.matthisk-$role-phenix.config" \
-    --apply 'import ./tests/check-workstation.nix' >/dev/null
+  check_workstation "$role"
 done
