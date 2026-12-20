@@ -119,6 +119,14 @@ class WindowsVM:
             check=check,
         )
 
+    def root_path_exists(self, path: pathlib.Path) -> bool:
+        if os.geteuid() == 0:
+            return path.exists()
+        return (
+            self.run_root(["test", "-e", str(path)], check=False, capture=False).returncode
+            == 0
+        )
+
     def ensure_stopped(self) -> None:
         state = self.domain_state()
         if state not in ("shut off", "undefined"):
@@ -175,13 +183,13 @@ class WindowsVM:
         if reset_efi:
             self.ensure_stopped()
             self.storage("teardown", check=False)
-            if self.efi_image.exists():
+            if self.root_path_exists(self.efi_image):
                 backup = self.efi_image.with_name(
                     self.efi_image.name
                     + ".bak."
                     + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
                 )
-                os.replace(self.efi_image, backup)
+                self.run_root(["mv", str(self.efi_image), str(backup)])
                 print(f"backed up old isolated virtual EFI image to {backup}")
         self.storage("prepare")
         try:
@@ -374,7 +382,7 @@ class WindowsVM:
             "domain_state": self.domain_state(),
             "storage_status": (self.storage("status", check=False).stdout or "").strip(),
             "efi_image": str(self.efi_image),
-            "efi_image_exists": self.efi_image.exists(),
+            "efi_image_exists": self.root_path_exists(self.efi_image),
             "physical_esp_mount": str(self.physical_esp_mount),
         }
         try:
@@ -386,7 +394,7 @@ class WindowsVM:
 
     def validate(self) -> int:
         self.storage("validate")
-        if self.efi_image.exists():
+        if self.root_path_exists(self.efi_image):
             self.verify_efi_image_contents()
         else:
             print("note: virtual EFI image does not exist yet")
@@ -439,7 +447,14 @@ def main() -> int:
         if args.command == "status":
             return WindowsVM(args.config).status()
         if args.command == "validate":
-            return WindowsVM(args.config).validate()
+            vm = WindowsVM(args.config)
+            if os.geteuid() != 0:
+                config = str(vm.config_path.resolve())
+                os.execvp(
+                    vm.sudo_bin,
+                    [vm.sudo_bin, sys.executable, os.path.abspath(__file__), "--config", config, "validate"],
+                )
+            return vm.validate()
         raise common.ToolError(f"unknown command {args.command}")
     except common.ToolError as error:
         common.fail(str(error))
