@@ -187,6 +187,7 @@
                   set -e
                   nix build --accept-flake-config --impure --no-link --expr \
                     'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.${hosts.laptop.hostName}) pkgs; }'
+                  nix build --accept-flake-config --impure --no-link .#hp-elitebook-kbd-backlight
                   for role in laptop desktop; do
                     nix eval --accept-flake-config --impure --raw .#nixosConfigurations \
                       --apply "import ./tests/check-workstation.nix \"$role\"" >/dev/null
@@ -266,7 +267,31 @@
       };
     in
     {
-      packages = maintenanceOutputs.packages.${system};
+      packages = maintenanceOutputs.packages.${system} // {
+        hp-elitebook-kbd-backlight = pkgs.callPackage ../packages/hp-elitebook-kbd-backlight.nix {
+          kernel = pkgs.linuxPackages.kernel;
+        };
+      };
+      checks.hp-elitebook-kbd-backlight-opt-in =
+        let
+          base = inputs.nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [ inputs.self.nixosModules.hpElitebookKbdBacklight ];
+          };
+          disabled = base.config;
+          enabled =
+            (base.extendModules {
+              modules = [ { hardware.hpElitebookKbdBacklight.enable = true; } ];
+            }).config;
+          name = "hp-elitebook-kbd-backlight";
+          loadsModule = cfg: builtins.elem name cfg.boot.kernelModules;
+          addsPackage = cfg: builtins.any (pkg: (pkg.pname or null) == name) cfg.boot.extraModulePackages;
+        in
+        assert !disabled.hardware.hpElitebookKbdBacklight.enable;
+        assert !loadsModule disabled && !addsPackage disabled;
+        assert loadsModule enabled && addsPackage enabled;
+        pkgs.runCommand "${name}-opt-in" { } "touch $out";
+
       apps = maintenanceOutputs.apps.${system};
 
       devShells.default = pkgs.mkShell {
