@@ -54,6 +54,7 @@ in
       devMode = import ./nixos/dev-mode.nix;
       nordvpn = import ./nixos/services/nordvpn.nix;
       llmServer = import ./nixos/services/llm-server.nix;
+      hpElitebookKbdBacklight = import ./nixos/hardware/hp-elitebook-kbd-backlight.nix;
     };
 
     homeModules = {

@@ -63,6 +63,7 @@ Primary NixOS modules:
 - `nixosModules.userMatthisk`
 - `nixosModules.nordvpn`
 - `nixosModules.llmServer`
+- `nixosModules.hpElitebookKbdBacklight` — LED-class driver for the HP EliteBook 845 G9 keyboard backlight (`hardware.hpElitebookKbdBacklight.enable`)
 
 Primary Home Manager modules:
 
