@@ -83,7 +83,6 @@ let
     physical_esp_mount = cfg.physicalEspMount;
     physical_esp_partuuid = cfg.physicalEspPartuuid;
     physical_esp_fs_uuid = cfg.physicalEspFsUuid;
-    windows_boot_loader = cfg.windowsBootLoader;
     vm_disk_bin = lib.getExe tools.vmDisk;
     virsh_bin = "${pkgs.libvirt}/bin/virsh";
     virt_viewer_bin = "${pkgs.virt-viewer}/bin/virt-viewer";
@@ -299,18 +298,6 @@ in
       description = "Expected filesystem UUID of the shared physical ESP.";
     };
 
-    windowsBootLoader = lib.mkOption {
-      type = lib.types.str;
-      default = "/EFI/Microsoft/Boot/bootmgfw.efi";
-      description = "Windows UEFI loader path on the shared physical ESP.";
-    };
-
-    chainload = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = "Add a GRUB chainload entry for Windows without changing boot priority.";
-    };
-
     network = lib.mkOption {
       type = lib.types.str;
       default = "default";
@@ -366,18 +353,6 @@ in
       SUBSYSTEM=="block", KERNEL=="${physicalKernelPattern}", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
       SUBSYSTEM=="block", ENV{DM_NAME}=="${cfg.mapperName}", ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0"
     '';
-
-    boot.loader.grub.extraEntries = lib.mkIf cfg.chainload (
-      lib.mkAfter ''
-        menuentry "Windows 11" --class windows --class os {
-          insmod part_gpt
-          insmod fat
-          insmod chain
-          search --no-floppy --file --set=root ${cfg.windowsBootLoader}
-          chainloader ${cfg.windowsBootLoader}
-        }
-      ''
-    );
 
     virtualisation.libvirtd.hooks.qemu.${cfg.name} = lib.getExe vmHook;
 

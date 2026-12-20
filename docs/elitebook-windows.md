@@ -3,7 +3,7 @@
 The `matthisk-elitebook-phenix` host keeps NixOS installed on its existing
 encrypted partition and installs Windows 11 into the previously unallocated
 tail of the same GPT disk. The host configuration owns the partition
-description, GRUB chainload entry, zram swap, virtualization stack and Windows
+description, os-prober GRUB discovery, zram swap, virtualization stack and Windows
 VM definition.
 
 ## Physical layout
@@ -92,7 +92,8 @@ After activating the configuration and migrating the partitions:
 
 ```sh
 # single command: prepare the isolated target, attach the configured ISO and
-# open the graphical console
+# open the graphical console. The disk is preferred first: the ISO is used on
+# the initial boot only while the isolated EFI image has no Windows loader.
 phenix-windows-vm setup
 ```
 
@@ -107,6 +108,9 @@ into p5). After installation, fully shut Windows down from inside Windows.
 # that the VM and mapping are stopped, then copies EFI/Microsoft (and EFI/Boot
 # if present) from the isolated image onto the shared physical /boot
 sudo phenix-windows-vm provision-efi
+
+# regenerate GRUB and discover Windows through os-prober
+sudo nixos-rebuild switch --flake .#matthisk-elitebook-phenix
 
 # later, boot the installed VM without the ISO
 phenix-windows-vm run
@@ -124,10 +128,12 @@ phenix-windows-vm validate
 touches `/boot/EFI/NixOS-boot`, and validates `bootmgfw.efi` and `BCD` before
 moving files into place.
 
-The GRUB menu gains a `Windows 11` chainload entry while preserving the
-existing `NixOS-boot` EFI entry and boot priority. Until both native and VM boot
-have been verified, keep Windows Fast Startup, hibernation and BitLocker
-disabled:
+After `provision-efi` places the Windows loader on the shared physical ESP,
+the next `nixos-rebuild switch` runs `os-prober` (with
+`boot.loader.grub.useOSProber = true`) and adds the detected Windows entry to
+the GRUB menu. The existing `NixOS-boot` EFI entry and boot priority are
+unchanged. Until both native and VM boot have been verified, keep Windows Fast
+Startup, hibernation and BitLocker disabled:
 
 ```powershell
 powercfg /h off

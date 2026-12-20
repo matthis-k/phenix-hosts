@@ -68,9 +68,8 @@ assert cfg.boot.loader.grub.efiSupport;
 assert cfg.boot.loader.grub.device == "nodev";
 assert cfg.boot.loader.grub.default == "saved";
 assert cfg.boot.loader.efi.canTouchEfiVariables;
-assert
-  builtins.match ".*chainloader /EFI/Microsoft/Boot/bootmgfw.efi.*" cfg.boot.loader.grub.extraEntries
-  != null;
+assert cfg.boot.loader.grub.useOSProber;
+assert cfg.boot.loader.grub.extraEntries == "";
 assert cfg.zramSwap.enable;
 assert cfg.zramSwap.memoryPercent == 25;
 assert cfg.virtualisation.libvirtd.enable;
