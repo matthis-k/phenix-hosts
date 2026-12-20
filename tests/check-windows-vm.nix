@@ -79,6 +79,10 @@ assert cfg.virtualisation.libvirtd.qemu.swtpm.enable;
 assert cfg.programs.virt-manager.enable;
 assert cfg.virtualisation.spiceUSBRedirection.enable;
 assert cfg.virtualisation.libvirtd.hooks.qemu ? windows-11;
+assert
+  builtins.match ".*/bin/phenix-vm-windows-11-hook" (
+    toString cfg.virtualisation.libvirtd.hooks.qemu.windows-11
+  ) != null;
 assert builtins.elem "libvirtd" cfg.users.users.matthisk.extraGroups;
 assert builtins.elem "kvm" cfg.users.users.matthisk.extraGroups;
 assert windows.enable;

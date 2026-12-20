@@ -89,6 +89,28 @@ let
     virt_viewer_bin = "${pkgs.virt-viewer}/bin/virt-viewer";
   };
 
+  vmHook = pkgs.writeShellApplication {
+    name = "phenix-vm-${cfg.name}-hook";
+    runtimeInputs = [
+      pkgs.coreutils
+      tools.vmDisk
+    ];
+    text = ''
+      domain="$3"
+      if [ "$domain" != "${cfg.name}" ]; then
+        exit 0
+      fi
+      case "$1 $2" in
+        "prepare begin")
+          ${lib.getExe tools.vmDisk} --config ${storageConfigFile} prepare
+          ;;
+        "release end")
+          ${lib.getExe tools.vmDisk} --config ${storageConfigFile} teardown
+          ;;
+      esac
+    '';
+  };
+
   domainXml = ''
     <domain type='kvm'>
       <name>${lib.escapeXML cfg.name}</name>
@@ -357,27 +379,7 @@ in
       ''
     );
 
-    virtualisation.libvirtd.hooks.qemu.${cfg.name} = pkgs.writeShellApplication {
-      name = "phenix-vm-${cfg.name}-hook";
-      runtimeInputs = [
-        pkgs.coreutils
-        tools.vmDisk
-      ];
-      text = ''
-        domain="$3"
-        if [ "$domain" != "${cfg.name}" ]; then
-          exit 0
-        fi
-        case "$1 $2" in
-          "prepare begin")
-            ${lib.getExe tools.vmDisk} --config ${storageConfigFile} prepare
-            ;;
-          "release end")
-            ${lib.getExe tools.vmDisk} --config ${storageConfigFile} teardown
-            ;;
-        esac
-      '';
-    };
+    virtualisation.libvirtd.hooks.qemu.${cfg.name} = lib.getExe vmHook;
 
     systemd.services."phenix-vm-${cfg.name}-state" = {
       description = "Initialize persistent firmware state for ${cfg.name}";

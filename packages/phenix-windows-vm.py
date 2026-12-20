@@ -129,10 +129,14 @@ class WindowsVM:
             raise common.ToolError("domain XML is missing <os>")
         for boot in list(os_element.findall("boot")):
             os_element.remove(boot)
-        cdrom_boot = ET.Element("boot", {"dev": "cdrom"})
+        # Prefer the installed disk whenever it is bootable. During first-time
+        # setup the isolated EFI image has no Windows loader, so OVMF falls
+        # through to the CD-ROM. After Setup reboots, the disk wins and the
+        # ISO is not started as an in-place upgrade by accident.
         hd_boot = ET.Element("boot", {"dev": "hd"})
-        os_element.append(cdrom_boot)
+        cdrom_boot = ET.Element("boot", {"dev": "cdrom"})
         os_element.append(hd_boot)
+        os_element.append(cdrom_boot)
         devices = root.find("devices")
         if devices is None:
             raise common.ToolError("domain XML is missing <devices>")

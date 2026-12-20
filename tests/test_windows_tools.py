@@ -141,5 +141,27 @@ class TableTests(unittest.TestCase):
                 backend._check_partition_roles()
 
 
+class SetupXmlTests(unittest.TestCase):
+    def test_setup_prefers_disk_before_cdrom(self):
+        import tempfile
+
+        module = load_module("phenix_windows_vm", ROOT / "packages" / "phenix-windows-vm.py")
+        xml = """<domain type='kvm'><name>windows-11</name><os><type arch='x86_64' machine='q35'>hvm</type><boot dev='hd'/></os><devices><disk type='block' device='disk'><source dev='/dev/mapper/phenix-vm-windows-11'/><target dev='sda' bus='sata'/></disk></devices></domain>"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "domain.xml"
+            path.write_text(xml, encoding="utf-8")
+            vm = object.__new__(module.WindowsVM)
+            vm.domain_xml = path
+            rendered = module.WindowsVM.render_setup_xml(vm, pathlib.Path("/tmp/windows.iso"))
+        import xml.etree.ElementTree as ET
+
+        root = ET.fromstring(rendered)
+        boot_order = [node.attrib["dev"] for node in root.findall("./os/boot")]
+        self.assertEqual(boot_order, ["hd", "cdrom"])
+        cdroms = [node for node in root.findall("./devices/disk") if node.attrib.get("device") == "cdrom"]
+        self.assertEqual(len(cdroms), 1)
+        self.assertEqual(cdroms[0].find("source").attrib["file"], "/tmp/windows.iso")
+
+
 if __name__ == "__main__":
     unittest.main()
