@@ -156,8 +156,7 @@ let
           <source dev='/dev/mapper/${lib.escapeXML cfg.mapperName}'/>
           <target dev='sda' bus='sata'/>
         </disk>
-        <interface type='network'>
-          <source network='${lib.escapeXML cfg.network}'/>
+        <interface type='user'>
           <model type='e1000e'/>
         </interface>
         <tpm model='tpm-crb'>
@@ -298,11 +297,6 @@ in
       description = "Expected filesystem UUID of the shared physical ESP.";
     };
 
-    network = lib.mkOption {
-      type = lib.types.str;
-      default = "default";
-      description = "Libvirt NAT network name.";
-    };
   };
 
   config = lib.mkIf cfg.enable {

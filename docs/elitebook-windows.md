@@ -81,8 +81,7 @@ Microsoft keys enrolled for the VM NVRAM template, and the default NAT network.
 It does not reserve CPU or GPU resources.
 
 The EliteBook VM uses Q35, 6 GiB RAM, 6 vCPUs with host CPU passthrough,
-persistent domain UUID/firmware/TPM 2.0 CRB state, an AHCI SATA disk, NAT
-networking and SPICE USB redirection. It is defined without autostart
+persistent domain UUID/firmware/TPM 2.0 CRB state, an AHCI SATA disk, QEMU user-mode NAT networking and SPICE USB redirection. It is defined without autostart
 (`virtualisation.libvirtd.onBoot = "ignore"` and `virsh autostart --disable`).
 Suspend-to-disk is disabled in the domain to discourage hibernation.
 
