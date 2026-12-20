@@ -240,7 +240,7 @@ class Backend:
         allowed: list[tuple[int, int]] = []
         efi = self.expected[self.efi_partition]
         allowed.append((efi["start"], efi["end"]))
-        for number in self.physical_partitions:
+        for number in [*self.physical_partitions, *self.masked_partitions]:
             item = self.expected[number]
             allowed.append((item["start"], item["end"]))
         for number, item in gpt["partitions"].items():
