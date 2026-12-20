@@ -112,6 +112,10 @@ sudo phenix-windows-vm provision-efi
 # regenerate GRUB and discover Windows through os-prober
 sudo nixos-rebuild switch --flake .#matthisk-elitebook-phenix
 
+# clean reinstall: back up the isolated virtual EFI image and let Setup fall
+# through from the empty disk to the ISO; format/select p4 inside Setup
+phenix-windows-vm setup --reset-efi
+
 # later, boot the installed VM without the ISO
 phenix-windows-vm run
 

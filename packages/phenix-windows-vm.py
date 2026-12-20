@@ -36,6 +36,11 @@ def parse_args() -> argparse.Namespace:
     setup = sub.add_parser("setup", help="start Windows Setup with the ISO attached")
     setup.add_argument("--iso", help="override Windows ISO path")
     setup.add_argument("--no-viewer", action="store_true", help="do not open the graphical console")
+    setup.add_argument(
+        "--reset-efi",
+        action="store_true",
+        help="back up the isolated virtual EFI image and create a fresh empty one for a clean reinstall",
+    )
     run = sub.add_parser("run", help="start the installed Windows VM without the ISO")
     run.add_argument("--no-viewer", action="store_true", help="do not open the graphical console")
     stop = sub.add_parser("stop", help="gracefully stop the VM and tear down the mapping")
@@ -164,7 +169,20 @@ class WindowsVM:
                 pathlib.Path(handle.name).unlink(missing_ok=True)
         self.virsh("autostart", "--disable", self.name, check=False)
 
-    def start(self, *, iso: pathlib.Path | None, no_viewer: bool) -> int:
+    def start(
+        self, *, iso: pathlib.Path | None, no_viewer: bool, reset_efi: bool = False
+    ) -> int:
+        if reset_efi:
+            self.ensure_stopped()
+            self.storage("teardown", check=False)
+            if self.efi_image.exists():
+                backup = self.efi_image.with_name(
+                    self.efi_image.name
+                    + ".bak."
+                    + dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                )
+                os.replace(self.efi_image, backup)
+                print(f"backed up old isolated virtual EFI image to {backup}")
         self.storage("prepare")
         try:
             if iso is not None:
@@ -399,7 +417,7 @@ def main() -> int:
             iso = pathlib.Path(iso_raw)
             if not iso.is_file() or not os.access(iso, os.R_OK):
                 raise common.ToolError(f"Windows ISO is not readable: {iso}")
-            return vm.start(iso=iso, no_viewer=args.no_viewer)
+            return vm.start(iso=iso, no_viewer=args.no_viewer, reset_efi=args.reset_efi)
         if args.command == "run":
             vm = WindowsVM(args.config)
             return vm.start(iso=None, no_viewer=args.no_viewer)
