@@ -42,8 +42,8 @@ in
         inherit layout;
         iso = "/run/media/matthisk/Ventoy/Win11_Pro_26H2_English_x64_WinUtil.iso";
 
-        memoryMiB = 6144;
-        vcpus = 6;
+        memoryMiB = 8192;
+        vcpus = 8;
         machine = "q35";
 
         efiPartition = 1;

@@ -87,8 +87,8 @@ assert
 assert builtins.elem "libvirtd" cfg.users.users.matthisk.extraGroups;
 assert builtins.elem "kvm" cfg.users.users.matthisk.extraGroups;
 assert windows.enable;
-assert windows.memoryMiB == 6144;
-assert windows.vcpus == 6;
+assert windows.memoryMiB == 8192;
+assert windows.vcpus == 8;
 assert windows.machine == "q35";
 assert windows.efiPartition == 1;
 assert
@@ -113,8 +113,8 @@ assert builtins.match ".*\"physical_esp_fs_uuid\":\"9067-7CC2\".*" runtimeConfig
 assert
   builtins.match ".*\"iso\":\"/run/media/matthisk/Ventoy/Win11_Pro_26H2_English_x64_WinUtil.iso\".*" runtimeConfigText
   != null;
-assert builtins.match ".*<memory unit='MiB'>6144</memory>.*" domainXml != null;
-assert builtins.match ".*<vcpu placement='static'>6</vcpu>.*" domainXml != null;
+assert builtins.match ".*<memory unit='MiB'>8192</memory>.*" domainXml != null;
+assert builtins.match ".*<vcpu placement='static'>8</vcpu>.*" domainXml != null;
 assert builtins.match ".*machine='q35'.*" domainXml != null;
 assert builtins.match ".*mode='host-passthrough'.*" domainXml != null;
 assert builtins.match ".*<controller type='sata' index='0'/>.*" domainXml != null;
@@ -130,6 +130,7 @@ assert builtins.match ".*<resolution x='1920' y='1200'/>.*" domainXml != null;
 assert builtins.match ".*<vpindex state='on'/>.*" domainXml != null;
 assert builtins.match ".*<timer name='hypervclock' present='yes'/>.*" domainXml != null;
 assert builtins.match ".*<image compression='lz'/>.*" domainXml != null;
+assert builtins.match ".*<streaming mode='off'/>.*" domainXml != null;
 assert builtins.match ".*<source dev='/dev/mapper/phenix-vm-windows-11'/>.*" domainXml != null;
 assert builtins.match ".*<hostdev.*" domainXml == null;
 assert builtins.match ".*/dev/nvme0n1.*" domainXml == null;

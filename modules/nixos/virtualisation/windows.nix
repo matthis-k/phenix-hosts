@@ -172,6 +172,7 @@ let
         <graphics type='spice' autoport='yes' listen='127.0.0.1'>
           <listen type='address' address='127.0.0.1'/>
           <image compression='lz'/>
+          <streaming mode='off'/>
         </graphics>
         <video>
           <model type='vga' vram='65536' heads='1' primary='yes' edid='on'>
