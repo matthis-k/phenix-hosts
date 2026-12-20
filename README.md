@@ -63,7 +63,6 @@ Primary NixOS modules:
 - `nixosModules.userMatthisk`
 - `nixosModules.nordvpn`
 - `nixosModules.llmServer`
-- `nixosModules.hpElitebookKbdBacklight` — LED-class driver for the HP EliteBook 845 G9 keyboard backlight (`hardware.hpElitebookKbdBacklight.enable`)
 
 Primary Home Manager modules:
 
@@ -83,35 +82,6 @@ development toolkit under `phenix.devTools`. Its defaults cover Unix text and fi
 utilities, Git and GitHub, task and build commands, structured data, archives,
 repository navigation, synchronization, benchmarking, and codebase statistics.
 Language-specific toolchains and linters remain in repository dev shells.
-
-## EliteBook keyboard backlight
-
-This driver is off by default. Enable it only on a host that reports vendor `HP`
-and product name `HP EliteBook 845 14 inch G9 Notebook PC` in
-`/sys/class/dmi/id/sys_vendor` and `/sys/class/dmi/id/product_name`:
-
-```nix
-{
-  imports = [ inputs.phenix-hosts.nixosModules.hpElitebookKbdBacklight ];
-  hardware.hpElitebookKbdBacklight.enable = true;
-}
-```
-
-After booting the enabled configuration, check that
-`/sys/class/leds/hp::kbd_backlight/max_brightness` reads `15` and that UPower lists
-the keyboard backlight:
-
-```sh
-busctl call org.freedesktop.UPower /org/freedesktop/UPower \
-  org.freedesktop.UPower EnumerateKbdBacklights
-```
-
-As your desktop user, use `GetBrightness` and `SetBrightness` on the returned
-`org.freedesktop.UPower.KbdBacklight` object. Try `0`, `7`, and `15`, check both
-the readback and the physical light, then restore the starting level. Press
-Fn+F9 and reread `/sys/class/leds/hp::kbd_backlight/brightness` after each press
-to compare the firmware cycle with the physical light. The driver does not emit
-`brightness_hw_changed` events; a fresh sysfs read queries the controller.
 
 ## Development
 
