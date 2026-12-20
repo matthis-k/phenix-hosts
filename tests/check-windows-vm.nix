@@ -128,6 +128,7 @@ assert builtins.match ".*<source network='default'/>.*" domainXml == null;
 assert builtins.match ".*<model type='vga'[^>]*edid='on'>.*" domainXml != null;
 assert builtins.match ".*<resolution x='1920' y='1200'/>.*" domainXml != null;
 assert builtins.match ".*<vpindex state='on'/>.*" domainXml != null;
+assert builtins.match ".*<timer name='hypervclock' present='yes'/>.*" domainXml != null;
 assert builtins.match ".*<image compression='lz'/>.*" domainXml != null;
 assert builtins.match ".*<source dev='/dev/mapper/phenix-vm-windows-11'/>.*" domainXml != null;
 assert builtins.match ".*<hostdev.*" domainXml == null;
