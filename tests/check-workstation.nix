@@ -45,4 +45,5 @@ assert
 assert cfg.services.xserver.xkb.layout == "de";
 assert
   cfg.systemd.services.greetd.environment.XKB_DEFAULT_LAYOUT == cfg.services.xserver.xkb.layout;
+assert builtins.elem "amdgpu.dcdebugmask=0x40000" cfg.boot.kernelParams == laptop;
 cfg.system.build.toplevel.drvPath
