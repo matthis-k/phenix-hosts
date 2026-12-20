@@ -16,6 +16,9 @@ import uuid
 
 TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\Z")
 RECHECK_SECONDS = 5
+# Leave room for both CLI timeouts before the 35s stale-worker deadline.
+IDLE_SECONDS = 22
+STALE_SECONDS = 35
 RETRY_MIN = 5
 RETRY_MAX = 60
 
@@ -45,14 +48,17 @@ def read_json(path):
         return None
 
 
-def atomic_json(path, value):
+def atomic_json(path, value, *, durable=True):
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         temp = handle.name
         try:
             json.dump(value, handle)
             handle.flush()
-            os.fsync(handle.fileno())
+            if durable:
+                os.fsync(handle.fileno())
             os.replace(temp, path)
+            if not durable:
+                return
             descriptor = os.open(path.parent, os.O_DIRECTORY)
             try:
                 os.fsync(descriptor)
@@ -62,10 +68,22 @@ def atomic_json(path, value):
             Path(temp).unlink(missing_ok=True)
 
 
+def resolved_target(target, dedicated):
+    if target == "default":
+        return "Dedicated IP" if dedicated else "Fastest"
+    if target in {"Dedicated_IP", "dedicated"}:
+        return "Dedicated IP"
+    return "Fastest" if target == "fastest" else ", ".join(
+        part.replace("_", " ") for part in reversed(target.split("/"))
+    )
+
+
 class Store:
-    def __init__(self, path, start_enabled):
+    def __init__(self, path, start_enabled, dedicated=False):
         self.path = path
         self.default = Intent(start_enabled, "default", "initial")
+        self.dedicated = dedicated
+        self.last_snapshot = None
 
     def get(self):
         obj = read_json(self.path / "intent.json")
@@ -108,30 +126,35 @@ class Store:
         atomic_json(self.path / "applied.json", [intent.revision, connect_args])
 
 
-    def publish(self, intent, phase, seconds=0, issue=""):
+    def publish(self, intent, phase, seconds=0, issue="", details=""):
+        now = time.monotonic()
+        data = {
+            **asdict(intent), "phase": phase, "issue": issue,
+            "resolvedTarget": resolved_target(intent.target, self.dedicated),
+            "details": details, "retrySeconds": max(0, math.ceil(seconds)),
+        }
+        # Coalesce duplicate link events, but keep a heartbeat for stale-worker detection.
+        if self.last_snapshot and self.last_snapshot[0] == data and now - self.last_snapshot[1] < RECHECK_SECONDS:
+            return
         atomic_json(self.path / "status.json", {
-            "revision": intent.revision, "phase": phase, "issue": issue,
-            "at": time.monotonic(), "retryAt": time.monotonic() + seconds,
-        })
+            **data, "at": now, "retryAt": now + seconds, "publishedMs": round(time.time() * 1000),
+        }, durable=False)
+        self.last_snapshot = (data, now)
 
-    def view(self, intent, dedicated):
+    def view(self, intent):
         snapshot = read_json(self.path / "status.json") or {}
         match = snapshot.get("revision") == intent.revision
         phase = snapshot.get("phase", "working") if match else "working"
         age = time.monotonic() - snapshot.get("at", 0)
         # A stopped/crashed worker doesn't leave a permanent spinner or countdown.
-        if (match or snapshot) and age > 35:
+        if (match or snapshot) and age > STALE_SECONDS:
             phase = "unavailable"
         return {
             **asdict(intent), "phase": phase,
             "issue": snapshot.get("issue", "") if match and phase != "unavailable" else "",
             "retrySeconds": max(0, math.ceil(snapshot.get("retryAt", 0) - time.monotonic()))
                             if phase == "retrying" else 0,
-            "resolvedTarget": ("Dedicated IP" if dedicated else "Fastest") if intent.target == "default"
-                              else "Dedicated IP" if intent.target in {"Dedicated_IP", "dedicated"}
-                              else "Fastest" if intent.target == "fastest" else ", ".join(
-                                  part.replace("_", " ") for part in reversed(intent.target.split("/"))
-                              ),
+            "resolvedTarget": resolved_target(intent.target, self.dedicated),
         }
 
 
@@ -176,6 +199,7 @@ class Commands:
         self.nordvpn = nordvpn
         self.nmcli = nmcli
         self.env = {**os.environ, "LC_ALL": "C"}
+        self.details = ""
 
     def run(self, args, timeout):
         try:
@@ -185,8 +209,13 @@ class Commands:
         return result.returncode == 0, result.stdout + "\n" + result.stderr
 
     def status(self):
+        self.details = ""
         ok, output = self.run([self.nordvpn, "status"], 3)
         if ok:
+            # Share only the fields displayed by the shell, never arbitrary CLI diagnostics.
+            fields = {"Status", "Server", "Hostname", "IP", "Country", "City", "Current technology",
+                      "Current protocol", "Post-quantum VPN", "Transfer", "Uptime"}
+            self.details = "\n".join(line for line in output.splitlines() if line.partition(":")[0] in fields)
             for line in output.splitlines():
                 if line.startswith("Status:"):
                     return line.split(":", 1)[1].strip().lower()
@@ -280,7 +309,12 @@ class Reconciler:
             self.reset_retry()
             self.revision = intent.revision
             self.ever_connected = False
-        publish = lambda phase, seconds=0, issue="": self.store.publish(intent, phase, seconds, issue)
+
+        def publish(phase, seconds=0, issue=""):
+            details = self.commands.details if phase in {"connected", "off"} else ""
+            self.store.publish(intent, phase, seconds, issue, details)
+            return IDLE_SECONDS if phase in {"connected", "off", "waiting"} else RECHECK_SECONDS
+
         status = self.commands.status()
         if status in {"connected", "disconnected", "connecting", "disconnecting"}:
             self.unready_since = None
@@ -379,8 +413,25 @@ def wait_for_account(store, commands, token_file):
         time.sleep(RECHECK_SECONDS)
 
 
+def watch_intent(path):
+    # Watch the directory, not the inode replaced by atomic_json. Re-read the
+    # revision on wake so our own status writes never trigger another probe.
+    import ctypes
+    libc = ctypes.CDLL(None)
+    fd = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+    if fd < 0:
+        return None
+    # IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE
+    if libc.inotify_add_watch(fd, os.fsencode(path), 0x008 | 0x040 | 0x080 | 0x200) < 0:
+        os.close(fd)
+        return None
+    return fd
+
+
 def supervise(reconciler, commands):
     monitor = None
+    events = watch_intent(reconciler.store.path)
+
     def changed():
         try:
             return reconciler.store.get().revision != reconciler.revision
@@ -393,32 +444,38 @@ def supervise(reconciler, commands):
                     monitor = commands.monitor()
                 except OSError:
                     pass
+            interval = RECHECK_SECONDS
             try:
-                reconciler.tick()
+                interval = reconciler.tick() or RECHECK_SECONDS
             except (OSError, ValueError):
                 # Do not silently restore the default on a corrupt intent.
                 reconciler.report("Cannot read or persist VPN intent; no default applied.")
-            if monitor is None:
-                time.sleep(RECHECK_SECONDS)
-                continue
-            ready = False
-            for _ in range(RECHECK_SECONDS):
-                if select.select([monitor.stdout], [], [], 1)[0]:
-                    ready = True
-                    break
+            if monitor is None or events is None:
+                interval = RECHECK_SECONDS
+            deadline = time.monotonic() + interval
+            readers = [monitor.stdout] if monitor is not None else []
+            if events is not None:
+                readers.append(events)
+            while (remaining := deadline - time.monotonic()) > 0:
+                ready = select.select(readers, [], [], remaining if events is not None else min(1, remaining))[0]
+                if events in ready:
+                    os.read(events, 65536)
                 if changed():
                     break
-            if ready:
+                if monitor is None or monitor.stdout not in ready:
+                    continue
                 if not os.read(monitor.stdout.fileno(), 65536):
                     monitor.wait(timeout=2)
                     monitor.stdout.close()
                     monitor = None
-                    time.sleep(RECHECK_SECONDS)
                 else:
-                    # Let simultaneous route/address changes settle. Only a
-                    # usable-network transition resets the operation backoff.
                     time.sleep(0.25)
+                    break
+                readers = [events] if events is not None else []
+                deadline = min(deadline, time.monotonic() + RECHECK_SECONDS)
     finally:
+        if events is not None:
+            os.close(events)
         if monitor is not None:
             monitor.terminate()
             monitor.wait(timeout=2)
@@ -438,7 +495,7 @@ def main():
     args = parser.parse_args()
     if args.target is not None and args.command != "connect":
         parser.error("only connect accepts a target")
-    store = Store(args.state_dir, args.start_enabled)
+    store = Store(args.state_dir, args.start_enabled, args.dedicated)
     try:
         if args.command == "prepare-account":
             wait_for_account(store, Commands(args.nordvpn, args.nmcli), args.token_file)
@@ -451,7 +508,7 @@ def main():
         else:
             intent = (store.get() if args.command == "intent"
                       else store.set(args.command == "connect", args.target))
-            print(json.dumps(store.view(intent, args.dedicated)))
+            print(json.dumps(store.view(intent)))
     except (OSError, ValueError) as error:
         parser.exit(1, f"phenix-vpn: {error}\n")
 

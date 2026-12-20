@@ -20,6 +20,7 @@ spec.loader.exec_module(vpn)
 class Fake:
     def __init__(self):
         self.state = "disconnected"
+        self.details = ""
         self.ready = False
         self.succeed = True
         self.calls = []
@@ -84,7 +85,7 @@ class ReconcileTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name)
-        self.store = vpn.Store(self.path, start_enabled=True)
+        self.store = vpn.Store(self.path, start_enabled=True, dedicated=True)
         self.fake = Fake()
         self.time = 0
         self.worker = self.reconciler()
@@ -256,7 +257,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(self.fake.calls, [])
 
     def snapshot(self):
-        return self.store.view(self.store.get(), dedicated=True)
+        return self.store.view(self.store.get())
 
     def test_waiting_portal_retry_and_connected_are_distinct(self):
         self.fake.network = "portal"
@@ -337,6 +338,37 @@ class ReconcileTests(unittest.TestCase):
         vpn.atomic_json(self.path / "status.json", st)
         self.assertEqual(self.snapshot()["phase"], "unavailable")
 
+    def test_idle_heartbeat_and_transition_wakeups(self):
+        self.fake.ready = True
+        self.worker.tick()
+        self.fake.details = "Status: Connected\nCity: Berlin"
+        self.assertEqual(self.worker.tick(), vpn.IDLE_SECONDS)
+        path = self.path / "status.json"
+        first = vpn.read_json(path)
+        self.assertEqual(first["details"], self.fake.details)
+        self.assertEqual(first["resolvedTarget"], self.snapshot()["resolvedTarget"])
+        self.assertTrue(first["enabled"])
+        with patch.object(vpn.os, "fsync") as sync:
+            self.worker.tick()
+            self.assertEqual(vpn.read_json(path), first)
+            with patch.object(vpn.time, "monotonic", return_value=first["at"] + vpn.IDLE_SECONDS):
+                self.worker.tick()
+                self.assertGreater(vpn.read_json(path)["at"], first["at"])
+            sync.assert_not_called()
+        self.fake.ready = False
+        self.worker.tick()
+        self.assertEqual(vpn.read_json(path)["details"], "")
+        self.assertEqual(self.snapshot()["phase"], "waiting")
+
+    def test_status_shares_display_fields_only(self):
+        commands = vpn.Commands("unused", "unused")
+        commands.run = lambda *_: (True, "Status: Connected\nCity: Berlin\nDebug: private\n")
+        self.assertEqual(commands.status(), "connected")
+        self.assertEqual(commands.details, "Status: Connected\nCity: Berlin")
+        commands.run = lambda *_: (False, "Status: Connected")
+        self.assertEqual(commands.status(), "unavailable")
+        self.assertEqual(commands.details, "")
+
     def test_classifies_known_vendor_messages_only(self):
         self.assertEqual(vpn.failure_kind("You're not logged in"), "auth")
         self.assertEqual(vpn.failure_kind("Your account has expired"), "subscription")
@@ -408,7 +440,8 @@ else:
                 self.assertEqual((base / "args").read_text(), "connect Germany")
                 subprocess.run([*base_args, "disconnect"], stdout=subprocess.DEVNULL,
                                env=env, check=True, timeout=1)
-                deadline = time.monotonic() + 6
+                # The intent write alone must wake the worker before a 5s poll.
+                deadline = time.monotonic() + 3
                 while (base / "connected").exists() and time.monotonic() < deadline:
                     time.sleep(0.02)
                 self.assertFalse((base / "connected").exists())

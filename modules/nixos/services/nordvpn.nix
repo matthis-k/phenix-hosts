@@ -241,7 +241,8 @@ in
             nordvpn_set threatprotectionlite disabled
             nordvpn_set notify enabled
             nordvpn_set tray enabled
-            nordvpn_set ipv6 disabled
+            # Let NetworkManager negotiate IPv6 and the VPN enforce its own
+            # tunnel policy. NordVPN 5.x has no IPv6 setting.
             nordvpn_set meshnet disabled
             nordvpn_set lan-discovery enabled
             nordvpn_set virtual-location enabled
