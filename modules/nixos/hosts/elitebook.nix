@@ -23,7 +23,7 @@ in
       monitors = [
         {
           output = "eDP-1";
-          mode = "1920x1080";
+          mode = "1920x1200";
           position = "0x0";
           scale = 1;
         }

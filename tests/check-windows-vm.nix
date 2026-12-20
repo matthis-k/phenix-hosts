@@ -23,6 +23,8 @@ let
 in
 assert cfg.networking.hostName == "matthisk-elitebook-phenix";
 assert cfg.phenix.host.role == "laptop";
+assert (builtins.head cfg.phenix.de.hyprland.monitors).output == "eDP-1";
+assert (builtins.head cfg.phenix.de.hyprland.monitors).mode == "1920x1200";
 assert cfg.disko.devices.disk.main.device == layout.disk.by_id;
 assert partitions.ESP.start == toString esp.start_lba;
 assert partitions.ESP.end == toString esp.end_lba;
