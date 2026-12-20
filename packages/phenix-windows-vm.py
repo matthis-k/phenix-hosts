@@ -183,6 +183,7 @@ class WindowsVM:
         if reset_efi:
             self.ensure_stopped()
             self.storage("teardown", check=False)
+            self.storage("reset-metadata", check=False)
             if self.root_path_exists(self.efi_image):
                 backup = self.efi_image.with_name(
                     self.efi_image.name

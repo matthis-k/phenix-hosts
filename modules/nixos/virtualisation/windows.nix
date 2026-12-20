@@ -131,6 +131,12 @@ let
           <relaxed state='on'/>
           <vapic state='on'/>
           <spinlocks state='on' retries='8191'/>
+          <vpindex state='on'/>
+          <runtime state='on'/>
+          <synic state='on'/>
+          <stimer state='on'/>
+          <reset state='on'/>
+          <frequencies state='on'/>
         </hyperv>
       </features>
       <cpu mode='host-passthrough' check='none' migratable='off'>
@@ -164,9 +170,12 @@ let
         </tpm>
         <graphics type='spice' autoport='yes' listen='127.0.0.1'>
           <listen type='address' address='127.0.0.1'/>
+          <image compression='lz'/>
         </graphics>
         <video>
-          <model type='vga' vram='16384' heads='1' primary='yes'/>
+          <model type='vga' vram='65536' heads='1' primary='yes' edid='on'>
+            <resolution x='1920' y='1200'/>
+          </model>
         </video>
         <input type='tablet' bus='usb'/>
         <input type='keyboard' bus='ps2'/>

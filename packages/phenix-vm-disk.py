@@ -29,7 +29,15 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Phenix physical-partition VM disk backend")
     parser.add_argument("--config", required=True, help="storage backend JSON config")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("prepare", "teardown", "status", "validate", "check-metadata", "plan"):
+    for name in (
+        "prepare",
+        "teardown",
+        "status",
+        "validate",
+        "check-metadata",
+        "plan",
+        "reset-metadata",
+    ):
         sub.add_parser(name)
     return parser.parse_args()
 
@@ -218,6 +226,32 @@ class Backend:
         os.chmod(temporary, 0o600)
         os.replace(temporary, self.metadata_image)
         return copied
+
+    def existing_metadata_gpt(self) -> dict | None:
+        if not self.metadata_image.exists():
+            return None
+        gpt = common.read_gpt_from_path(
+            str(self.metadata_image), self.sector_size, self.sector_count
+        )
+        if common.norm_uuid(gpt["disk_guid"]) != common.norm_uuid(self.layout_disk["gpt_guid"]):
+            raise common.ToolError(
+                "existing synthetic GPT metadata has a different disk GUID; run reset-metadata"
+            )
+        allowed: list[tuple[int, int]] = []
+        efi = self.expected[self.efi_partition]
+        allowed.append((efi["start"], efi["end"]))
+        for number in self.physical_partitions:
+            item = self.expected[number]
+            allowed.append((item["start"], item["end"]))
+        for number, item in gpt["partitions"].items():
+            start = int(item["start"])
+            end = int(item["end"])
+            if not any(start >= a and end <= b for a, b in allowed):
+                raise common.ToolError(
+                    f"synthetic GPT partition {number} ({start}..{end}) is outside the mapped "
+                    "physical/EFI backing ranges; run reset-metadata before starting the VM"
+                )
+        return gpt
 
     def _loop_attach(self, image: pathlib.Path) -> str:
         result = common.run(
@@ -446,7 +480,13 @@ class Backend:
         if self.mask_target == "zero":
             common.run(["modprobe", "dm_zero"], check=False)
         self.validate_efi_image(create=True)
-        self.create_metadata_image(physical_gpt)
+        existing_metadata = self.existing_metadata_gpt()
+        if existing_metadata is None:
+            self.create_metadata_image(physical_gpt)
+        else:
+            print(
+                f"preserving synthetic GPT metadata ({len(existing_metadata['partitions'])} partitions)"
+            )
 
         metadata_loop = ""
         efi_loop = ""
@@ -528,6 +568,17 @@ class Backend:
         print(json.dumps(state, indent=2, sort_keys=True))
         return 0
 
+    def reset_metadata(self) -> int:
+        common.require_root("VM metadata reset")
+        if self.mapper_exists():
+            raise common.ToolError(
+                f"{self.mapper_path} is active; stop the VM and teardown before resetting metadata"
+            )
+        self.metadata_image.unlink(missing_ok=True)
+        self.active_file.unlink(missing_ok=True)
+        print(f"removed synthetic GPT metadata; next prepare will regenerate it from {self.device}")
+        return 0
+
     def validate_command(self) -> int:
         self._check_partition_roles()
         active = self.load_active()
@@ -588,6 +639,8 @@ def main() -> int:
             return backend.check_metadata()
         if args.command == "plan":
             return backend.plan()
+        if args.command == "reset-metadata":
+            return backend.reset_metadata()
         raise common.ToolError(f"unknown command {args.command}")
     except common.ToolError as error:
         common.fail(str(error))
