@@ -5,6 +5,7 @@
 #include <linux/module.h>
 #include <linux/platform_device.h>
 
+/* KBBL in the ACPI EC region on the model matched below. */
 #define HP_KBD_EC_OFFSET 0x28
 #define HP_KBD_LEVEL_MASK 0x0f
 #define HP_KBD_MAX_BRIGHTNESS 15
@@ -16,9 +17,11 @@ static struct led_classdev hp_kbd_led;
 static enum led_brightness hp_kbd_get_brightness(struct led_classdev *led_cdev)
 {
 	u8 raw;
+	int err;
 
-	if (ec_read(HP_KBD_EC_OFFSET, &raw))
-		return 0;
+	err = ec_read(HP_KBD_EC_OFFSET, &raw);
+	if (err)
+		return err;
 
 	return raw & HP_KBD_LEVEL_MASK;
 }
@@ -35,30 +38,29 @@ static int hp_kbd_set_brightness(struct led_classdev *led_cdev,
 static const struct dmi_system_id hp_kbd_dmi[] = {
 	{
 		.matches = {
-			DMI_MATCH(DMI_SYS_VENDOR, "HP"),
-			DMI_MATCH(DMI_PRODUCT_NAME,
-				  "HP EliteBook 845 14 inch G9 Notebook PC"),
+			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "HP"),
+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME,
+					"HP EliteBook 845 14 inch G9 Notebook PC"),
 		},
 	},
 	{ }
 };
-MODULE_DEVICE_TABLE(dmi, hp_kbd_dmi);
 
 static int __init hp_kbd_init(void)
 {
-	u8 raw;
+	int brightness;
 	int err;
 
 	if (!dmi_check_system(hp_kbd_dmi))
 		return -ENODEV;
 
-	err = ec_read(HP_KBD_EC_OFFSET, &raw);
-	if (err)
-		return err;
+	brightness = hp_kbd_get_brightness(&hp_kbd_led);
+	if (brightness < 0)
+		return brightness;
 
 	hp_kbd_led.name = HP_KBD_LED_NAME;
 	hp_kbd_led.max_brightness = HP_KBD_MAX_BRIGHTNESS;
-	hp_kbd_led.brightness = raw & HP_KBD_LEVEL_MASK;
+	hp_kbd_led.brightness = brightness;
 	hp_kbd_led.brightness_set_blocking = hp_kbd_set_brightness;
 	hp_kbd_led.brightness_get = hp_kbd_get_brightness;
 

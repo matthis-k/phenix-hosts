@@ -272,6 +272,26 @@
           kernel = pkgs.linuxPackages.kernel;
         };
       };
+      checks.hp-elitebook-kbd-backlight-opt-in =
+        let
+          base = inputs.nixpkgs.lib.nixosSystem {
+            inherit system;
+            modules = [ inputs.self.nixosModules.hpElitebookKbdBacklight ];
+          };
+          disabled = base.config;
+          enabled =
+            (base.extendModules {
+              modules = [ { hardware.hpElitebookKbdBacklight.enable = true; } ];
+            }).config;
+          name = "hp-elitebook-kbd-backlight";
+          loadsModule = cfg: builtins.elem name cfg.boot.kernelModules;
+          addsPackage = cfg: builtins.any (pkg: (pkg.pname or null) == name) cfg.boot.extraModulePackages;
+        in
+        assert !disabled.hardware.hpElitebookKbdBacklight.enable;
+        assert !loadsModule disabled && !addsPackage disabled;
+        assert loadsModule enabled && addsPackage enabled;
+        pkgs.runCommand "${name}-opt-in" { } "touch $out";
+
       apps = maintenanceOutputs.apps.${system};
 
       devShells.default = pkgs.mkShell {
