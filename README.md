@@ -8,6 +8,7 @@ ordinary NixOS and Home Manager modules.
 
 - `nixosConfigurations.matthisk-laptop-phenix`
 - `nixosConfigurations.matthisk-desktop-phenix`
+- `nixosConfigurations.matthisk-elitebook-phenix`
 
 Stable host and user facts live in `modules/inventory.nix`. Typed NixOS and Home
 Manager context modules expose those facts under `phenix.host`, `phenix.user`,
@@ -63,6 +64,9 @@ Primary NixOS modules:
 - `nixosModules.userMatthisk`
 - `nixosModules.nordvpn`
 - `nixosModules.llmServer`
+- `nixosModules.elitebook`
+- `nixosModules.virtualisation`
+- `nixosModules.windowsVirtualMachine`
 
 Primary Home Manager modules:
 
@@ -72,6 +76,12 @@ Primary Home Manager modules:
 - `homeModules.matthiskSsh`
 - `homeModules.devTools`
 - `homeModules.git`
+
+The EliteBook host describes the shared UEFI ESP, encrypted Linux partition and
+unmanaged Windows partitions in Disko, enables zram swap and the opt-in
+QEMU/KVM/libvirt stack, and defines the physical-partition-backed Windows 11
+VM with GRUB chainload. See [docs/elitebook-windows.md](docs/elitebook-windows.md)
+for the migration, storage-isolation and installation workflow.
 
 `homeModules.matthisk` installs the Phenix Neovim frontend. Its AI integration is
 provided by the Neovim distribution and its own pinned dependencies; the retired

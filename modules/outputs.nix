@@ -7,6 +7,7 @@ let
   inventory = import ./inventory.nix;
   laptop = inventory.hosts.laptop;
   desktop = inventory.hosts.desktop;
+  elitebook = inventory.hosts.elitebook;
 
   contextModule = import ./nixos/context.nix { inherit inventory; };
   workstationModule = import ./nixos/workstation.nix {
@@ -14,6 +15,7 @@ let
   };
   laptopModule = config.den.hosts.x86_64-linux.${laptop.hostName}.mainModule;
   desktopModule = config.den.hosts.x86_64-linux.${desktop.hostName}.mainModule;
+  elitebookModule = config.den.hosts.x86_64-linux.${elitebook.hostName}.mainModule;
   matthiskHostModule = import ./nixos/users-matthisk.nix;
   matthiskHomeModule = import ./home/matthisk.nix {
     inherit inputs inventory;
@@ -42,6 +44,9 @@ in
       context = contextModule;
       laptop = laptopModule;
       desktop = desktopModule;
+      elitebook = elitebookModule;
+      virtualisation = import ./nixos/virtualisation.nix;
+      windowsVirtualMachine = import ./nixos/virtualisation/windows.nix;
       homeManager = import ./nixos/home-manager.nix { inherit inputs; };
       sops = sopsModule;
       nix = import ./nixos/nix-base.nix { inherit inputs; };

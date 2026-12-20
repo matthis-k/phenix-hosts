@@ -79,6 +79,9 @@ jobs:
       - name: "Host and media checks"
         run: "printf '%s\\n' '{\"command\":\"test/hosts\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-0b1e4969e373 -- invoke"
 
+      - name: "Windows VM helpers"
+        run: "printf '%s\\n' '{\"command\":\"test/windows\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-86b0cf602859 -- invoke"
+
       - name: "NordVPN reconciliation"
         run: "printf '%s\\n' '{\"command\":\"test/nordvpn\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-ecb61ead6098 -- invoke"
 
