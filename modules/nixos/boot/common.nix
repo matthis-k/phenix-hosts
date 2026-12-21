@@ -1,6 +1,5 @@
 {
   boot = {
-    initrd.systemd.enable = true;
     plymouth.enable = true;
 
     # Keep errors visible and journaled; suppress routine boot chatter.
