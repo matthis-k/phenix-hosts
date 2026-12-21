@@ -15,7 +15,15 @@
 
   };
 
-  # No disk swap: zram is the only swap device and hibernation is not used.
+  # zram is preferred; the disk swapfile is a fallback for large builds.
+  swapDevices = [
+    {
+      device = "/swapfile";
+      size = 16384;
+      priority = 10;
+    }
+  ];
+
   zramSwap = {
     enable = true;
     algorithm = "zstd";
