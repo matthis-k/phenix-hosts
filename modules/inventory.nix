@@ -36,5 +36,6 @@ in
   hosts = {
     laptop = mkHost "laptop" "matthisk-laptop-phenix";
     desktop = mkHost "desktop" "matthisk-desktop-phenix";
+    elitebook = mkHost "laptop" "matthisk-elitebook-phenix";
   };
 }

@@ -4,6 +4,7 @@
     { pkgs, system, ... }:
     let
       inherit (import ./inventory.nix) hosts;
+      windowsTools = pkgs.callPackage ../packages/phenix-windows-tools.nix { };
       maintenanceLib = inputs.phenix-flake-ci.lib;
       repositoryRoot = ''
         repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -148,6 +149,7 @@
             order = [
               "flake"
               "hosts"
+              "windows"
               "nordvpn"
               "agent-boundary"
             ];
@@ -191,7 +193,35 @@
                     nix eval --accept-flake-config --impure --raw .#nixosConfigurations \
                       --apply "import ./tests/check-workstation.nix \"$role\"" >/dev/null
                   done
+                  nix eval --accept-flake-config --impure --raw .#nixosConfigurations \
+                    --apply 'import ./tests/check-windows-vm.nix' >/dev/null
                   bash tests/check-login-hash.sh
+                '';
+              };
+
+              windows = {
+                description = "Run Windows VM helper unit tests and build helper tools";
+                ci = productCi // {
+                  stepName = "Windows VM helpers";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.bash
+                  pkgs.git
+                  pkgs.nix
+                  pkgs.python3
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  set -e
+                  python3 -B -m py_compile \
+                    packages/phenix_windows_common.py \
+                    packages/phenix-windows-partition.py \
+                    packages/phenix-vm-disk.py \
+                    packages/phenix-windows-vm.py \
+                    tests/test_windows_tools.py
+                  python3 -B -m unittest discover -s tests -p test_windows_tools.py
+                  nix build --accept-flake-config --no-link \
+                    .#phenix-windows-partition .#phenix-vm-disk .#phenix-windows-vm
                 '';
               };
 
@@ -266,8 +296,25 @@
       };
     in
     {
-      packages = maintenanceOutputs.packages.${system};
-      apps = maintenanceOutputs.apps.${system};
+      packages = maintenanceOutputs.packages.${system} // {
+        phenix-windows-partition = windowsTools.partition;
+        phenix-vm-disk = windowsTools.vmDisk;
+        phenix-windows-vm = windowsTools.windowsVm;
+      };
+      apps = maintenanceOutputs.apps.${system} // {
+        phenix-windows-partition = {
+          type = "app";
+          program = "${windowsTools.partition}/bin/phenix-windows-partition";
+        };
+        phenix-vm-disk = {
+          type = "app";
+          program = "${windowsTools.vmDisk}/bin/phenix-vm-disk";
+        };
+        phenix-windows-vm = {
+          type = "app";
+          program = "${windowsTools.windowsVm}/bin/phenix-windows-vm";
+        };
+      };
 
       devShells.default = pkgs.mkShell {
         name = "phenix-hosts-dev";
