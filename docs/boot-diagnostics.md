@@ -1,6 +1,6 @@
 # Boot presentation diagnostics
 
-The shared boot policy enables systemd initrd and Plymouth and suppresses
+The shared boot policy uses systemd initrd and enables Plymouth, and suppresses
 routine kernel, udev and systemd status messages without suppressing failures.
 The Intel laptop loads i915 in the initrd to make DRM available to Plymouth
 before the encrypted root prompt. Confirm this matches the laptop's actual
