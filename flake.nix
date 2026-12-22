@@ -5,10 +5,7 @@
 
   inputs = {
     den.url = "github:denful/den";
-    disko = {
-      url = "github:nix-community/disko";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    disko.follows = "phenix-pins/disko";
     flake-file.follows = "phenix-pins/flake-file";
     flake-parts.follows = "phenix-pins/flake-parts";
     home-manager.follows = "phenix-pins/home-manager";
