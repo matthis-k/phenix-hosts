@@ -5,6 +5,7 @@ on:
   pull_request:
   push:
     branches:
+      - "dev"
       - "main"
   workflow_dispatch:
 
@@ -13,7 +14,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   source:
@@ -46,6 +47,12 @@ jobs:
 
       - name: "Generated workflow"
         run: "printf '%s\\n' '{\"command\":\"check/workflow-sync\",\"source\":{\"job\":\"source\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-e54466bbc0ce -- invoke"
+
+      - name: "Agent boundary"
+        run: "printf '%s\\n' '{\"command\":\"check/agent-boundary\",\"source\":{\"job\":\"source\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-9020812f15d8 -- invoke"
+
+      - name: "Login hash fixture"
+        run: "printf '%s\\n' '{\"command\":\"check/login-hash\",\"source\":{\"job\":\"source\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-a801c33d2bd4 -- invoke"
 
       - name: Repository remains clean
         if: ${{ !cancelled() }}
@@ -85,59 +92,52 @@ jobs:
           test -z "$(git status --porcelain=v1 --untracked-files=all)"
 
 
-  product:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    name: "Product"
-    runs-on: "ubuntu-latest"
-    timeout-minutes: 120
-    needs:
-      - source
-    steps:
-      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+  build:
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && (github.repository == 'matthis-k/phenix-hosts' && (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'matthis-k/phenix-hosts'))) }}
+    name: "Build"
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+    uses: matthis-k/phenix-flake-ci/.github/workflows/flake-nix-builders.yml@0788cf815bd4eee281a520ff1015d90e81fa494c
+    with:
+      config: "ci/flake-check-config.nix"
+      library_ref: "0788cf815bd4eee281a520ff1015d90e81fa494c"
+      worker_count: 4
+      slots_per_worker: 2
+      cache_max_store_size_linux: "4G"
+    secrets:
+      TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID || vars.TS_OAUTH_CLIENT_ID }}
+      TS_AUDIENCE: ${{ format('api.tailscale.com/{0}', secrets.TS_OAUTH_CLIENT_ID || vars.TS_OAUTH_CLIENT_ID) }}
 
-      - uses: cachix/install-nix-action@a49548c11d9846ad46ecc0115273879b045f001c # v31
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-          extra_nix_config: |
-            experimental-features = nix-command flakes
-            accept-flake-config = true
-            max-jobs = auto
-
-      - name: "Flake check"
-        run: "printf '%s\\n' '{\"command\":\"test/flake\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-ec9e389d2612 -- invoke"
-
-      - name: "Host and media checks"
-        run: "printf '%s\\n' '{\"command\":\"test/hosts\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-0b1e4969e373 -- invoke"
-
-      - name: "Windows VM helpers"
-        run: "printf '%s\\n' '{\"command\":\"test/windows\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-86b0cf602859 -- invoke"
-
-      - name: "NordVPN reconciliation"
-        run: "printf '%s\\n' '{\"command\":\"test/nordvpn\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-ecb61ead6098 -- invoke"
-
-      - name: "Agent boundary"
-        run: "printf '%s\\n' '{\"command\":\"test/agent-boundary\",\"source\":{\"job\":\"product\",\"type\":\"github-actions\"}}' | nix run --quiet .#phenix-maintenance-command-3967e4d090f5 -- invoke"
-
-      - name: Repository remains clean
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          git diff --exit-code
-          test -z "$(git status --porcelain=v1 --untracked-files=all)"
-
+  build-untrusted:
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.draft == false) && !(github.repository == 'matthis-k/phenix-hosts' && (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'matthis-k/phenix-hosts'))) }}
+    name: "Build (untrusted)"
+    permissions:
+      contents: read
+    uses: matthis-k/phenix-flake-ci/.github/workflows/flake-dag-staged.yml@0788cf815bd4eee281a520ff1015d90e81fa494c
+    with:
+      config: "ci/flake-check-config.nix"
+      library_ref: "0788cf815bd4eee281a520ff1015d90e81fa494c"
+      cache_max_store_size_linux: "4G"
 
   checks:
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-    name: "Maintenance checks"
+    name: "gate"
     needs:
       - source
       - pin-policy
-      - product
+      - build
+      - build-untrusted
     runs-on: ubuntu-latest
     steps:
-      - name: Verify all maintenance jobs passed
+      - name: Verify all required jobs passed
         run: |
           set -euo pipefail
           [[ '${{ needs.source.result }}' == success ]]
           [[ '${{ needs.pin-policy.result }}' == success ]]
-          [[ '${{ needs.product.result }}' == success ]]
+          if [[ '${{ (github.repository == 'matthis-k/phenix-hosts' && (((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'matthis-k/phenix-hosts'))) && 'trusted' || 'untrusted' }}' == trusted ]]; then
+            [[ '${{ needs.build.result }}' == success && '${{ needs.build-untrusted.result }}' == skipped ]]
+          else
+            [[ '${{ needs.build-untrusted.result }}' == success && '${{ needs.build.result }}' == skipped ]]
+          fi

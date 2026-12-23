@@ -394,7 +394,7 @@ class ProcessTests(unittest.TestCase):
             state = base / "state"
             state.mkdir()
             fake = base / "fixture"
-            fake.write_text("""#!/usr/bin/env python3
+            fake.write_text("#!" + sys.executable + """
 import os, pathlib, sys, time
 root = pathlib.Path(os.environ["VPN_FIXTURE"])
 args = sys.argv[1:]
