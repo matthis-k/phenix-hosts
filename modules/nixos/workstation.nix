@@ -45,6 +45,14 @@
     background = "blurred";
   };
 
+  # Applications such as Phenix AI keep sign-ins in the Secret Service. Signing in
+  # with a password unlocks it; after autologin or a fingerprint it asks once.
+  services.gnome = {
+    gnome-keyring.enable = true;
+    # SSH keys stay with the existing agent.
+    gcr-ssh-agent.enable = false;
+  };
+
   system.stateVersion = config.phenix.versions.nixos;
 
   boot.zfs.forceImportRoot = false;
