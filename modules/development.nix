@@ -3,7 +3,6 @@
   perSystem =
     { pkgs, system, ... }:
     let
-      inherit (import ./inventory.nix) hosts;
       windowsTools = pkgs.callPackage ../packages/phenix-windows-tools.nix { };
       maintenanceLib = inputs.phenix-flake-ci.lib;
       repositoryRoot = ''
@@ -17,13 +16,6 @@
         name = "Source";
         timeoutMinutes = 30;
       };
-      productCi = {
-        enable = true;
-        stage = "product";
-        name = "Product";
-        timeoutMinutes = 120;
-        needs = [ "source" ];
-      };
 
       maintenance = maintenanceLib.mkMaintenance {
         name = "maintenance";
@@ -31,6 +23,16 @@
         ci.github = {
           enable = true;
           outputName = "phenix-maintenance";
+          repository = "matthis-k/phenix-hosts";
+          branches = [
+            "dev"
+            "main"
+          ];
+          libraryRef = inputs.phenix-flake-ci.rev;
+          build = {
+            config = "ci/flake-check-config.nix";
+            backend = "remote";
+          };
         };
         commands = {
           all = {
@@ -50,8 +52,53 @@
               "actionlint"
               "workflow-sync"
               "pin-policy"
+              "agent-boundary"
+              "login-hash"
             ];
             commands = {
+              # Needs the nix CLI and a writable fixture flake, so it cannot be
+              # a sandboxed flake check. It only evaluates; it builds nothing.
+              login-hash = {
+                description = "Login hash preparation and optional declarative passwords";
+                ci = sourceCi // {
+                  stepName = "Login hash fixture";
+                };
+                runtimeInputs = pkgs: [
+                  pkgs.age
+                  pkgs.bash
+                  pkgs.coreutils
+                  pkgs.git
+                  pkgs.gnugrep
+                  pkgs.mkpasswd
+                  pkgs.nix
+                  pkgs.sops
+                ];
+                exec = ''
+                  ${repositoryRoot}
+                  bash tests/check-login-hash.sh
+                '';
+              };
+
+              agent-boundary = {
+                description = "Reject retired runtime references";
+                ci = sourceCi // {
+                  stepName = "Agent boundary";
+                };
+                runtimeInputs = pkgs: [ pkgs.git ];
+                exec = ''
+                  ${repositoryRoot}
+                  legacy_agent="$(printf 'phenix-agent-%s' 'harness')"
+                  legacy_opencode="$(printf 'phenix-%s' 'opencode')"
+                  legacy_pi="$(printf 'pi-%s' 'src')"
+                  for legacy in "$legacy_agent" "$legacy_opencode" "$legacy_pi"; do
+                    if git grep -nF "$legacy" -- . ':(exclude).github/workflows/**'; then
+                      echo "retired runtime reference found: $legacy" >&2
+                      exit 1
+                    fi
+                  done
+                '';
+              };
+
               pin-policy = maintenanceLib.mkPinPolicyCommand {
                 owner = "matthis-k";
                 repoPattern = "^phenix";
@@ -158,122 +205,15 @@
           };
 
           test = {
-            description = "Run host and product acceptance checks";
-            order = [
-              "flake"
-              "hosts"
-              "windows"
-              "nordvpn"
-              "agent-boundary"
+            description = "Build and run every flake check, as CI does";
+            runtimeInputs = pkgs: [
+              pkgs.git
+              pkgs.nix
             ];
-            commands = {
-              flake = {
-                description = "Evaluate the complete flake";
-                ci = productCi // {
-                  stepName = "Flake check";
-                };
-                runtimeInputs = pkgs: [
-                  pkgs.git
-                  pkgs.nix
-                ];
-                exec = ''
-                  ${repositoryRoot}
-                  nix flake check --accept-flake-config --print-build-logs --keep-going
-                '';
-              };
-
-              hosts = {
-                description = "Evaluate host configurations and login media checks";
-                ci = productCi // {
-                  stepName = "Host and media checks";
-                };
-                runtimeInputs = pkgs: [
-                  pkgs.age
-                  pkgs.bash
-                  pkgs.coreutils
-                  pkgs.git
-                  pkgs.gnugrep
-                  pkgs.mkpasswd
-                  pkgs.nix
-                  pkgs.sops
-                ];
-                exec = ''
-                  ${repositoryRoot}
-                  set -e
-                  nix build --accept-flake-config --impure --no-link --expr \
-                    'let flake = builtins.getFlake (toString ./.); in import ./packages/prepare-user-media.nix { inherit (flake.nixosConfigurations.${hosts.laptop.hostName}) pkgs; }'
-                  for role in laptop desktop; do
-                    nix eval --accept-flake-config --impure --raw .#nixosConfigurations \
-                      --apply "import ./tests/check-workstation.nix \"$role\"" >/dev/null
-                  done
-                  nix eval --accept-flake-config --impure --raw .#nixosConfigurations \
-                    --apply 'import ./tests/check-windows-vm.nix' >/dev/null
-                  bash tests/check-login-hash.sh
-                '';
-              };
-
-              windows = {
-                description = "Run Windows VM helper unit tests and build helper tools";
-                ci = productCi // {
-                  stepName = "Windows VM helpers";
-                };
-                runtimeInputs = pkgs: [
-                  pkgs.bash
-                  pkgs.git
-                  pkgs.nix
-                  pkgs.python3
-                ];
-                exec = ''
-                  ${repositoryRoot}
-                  set -e
-                  python3 -B -m py_compile \
-                    packages/phenix_windows_common.py \
-                    packages/phenix-windows-partition.py \
-                    packages/phenix-vm-disk.py \
-                    packages/phenix-windows-vm.py \
-                    tests/test_windows_tools.py
-                  python3 -B -m unittest discover -s tests -p test_windows_tools.py
-                  nix build --accept-flake-config --no-link \
-                    .#phenix-windows-partition .#phenix-vm-disk .#phenix-windows-vm
-                '';
-              };
-
-              nordvpn = {
-                description = "Run NordVPN reconciliation tests";
-                ci = productCi // {
-                  stepName = "NordVPN reconciliation";
-                };
-                runtimeInputs = pkgs: [
-                  pkgs.bash
-                  pkgs.git
-                  pkgs.python3
-                ];
-                exec = ''
-                  ${repositoryRoot}
-                  python3 -B -m unittest discover -s tests -p test_nordvpn_reconcile.py
-                '';
-              };
-
-              agent-boundary = {
-                description = "Reject retired runtime references";
-                ci = productCi // {
-                  stepName = "Agent boundary";
-                };
-                runtimeInputs = pkgs: [ pkgs.git ];
-                exec = ''
-                  ${repositoryRoot}
-                  legacy_agent="$(printf 'phenix-agent-%s' 'harness')"
-                  legacy_opencode="$(printf 'phenix-%s' 'opencode')"
-                  legacy_pi="$(printf 'pi-%s' 'src')"
-                  for legacy in "$legacy_agent" "$legacy_opencode" "$legacy_pi"; do
-                    if git grep -nF "$legacy" -- . ':(exclude).github/workflows/**'; then
-                      echo "retired runtime reference found: $legacy" >&2
-                      exit 1
-                    fi
-                  done
-                '';
-              };
-            };
+            exec = ''
+              ${repositoryRoot}
+              nix flake check --print-build-logs
+            '';
           };
 
           fix = {

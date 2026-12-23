@@ -7,6 +7,7 @@
     ./den.nix
     ./outputs.nix
     ./development.nix
+    ./checks.nix
   ];
 
   systems = [
