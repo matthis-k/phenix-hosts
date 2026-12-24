@@ -13,7 +13,7 @@
     flake-parts.follows = "phenix/flake-parts";
     home-manager.follows = "phenix/home-manager";
     nixpkgs.follows = "phenix/nixpkgs";
-    phenix.url = "github:matthis-k/phenix/claude/project-thread-ut2qti";
+    phenix.url = "github:matthis-k/phenix/dev";
     phenix-flake-ci.url = "github:matthis-k/phenix-flake-ci";
     sops-nix = {
       url = "github:Mic92/sops-nix";

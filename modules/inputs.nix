@@ -2,7 +2,7 @@
   flake-file.inputs = {
     # Programs and the shared upstream versions. This lock's phenix commit is
     # what the machines run.
-    phenix.url = "github:matthis-k/phenix/claude/project-thread-ut2qti";
+    phenix.url = "github:matthis-k/phenix/dev";
     flake-parts.follows = "phenix/flake-parts";
     home-manager.follows = "phenix/home-manager";
     nixpkgs.follows = "phenix/nixpkgs";
