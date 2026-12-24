@@ -1,6 +1,6 @@
 # Agent guidance
 
-This repository owns machine configuration and installer acceptance. Check phenix-de for shared desktop policy and the root flake for published outputs. Keep device keys and personal logs private.
+This repository owns machine configuration and installer acceptance. Desktop policy and programs come from the phenix repository; its commit in `flake.lock` is what the machines run. Keep device keys and personal logs private.
 
 ## Issues and pull requests
 

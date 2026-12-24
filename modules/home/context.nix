@@ -61,7 +61,7 @@ in
       flake = readOnlyString (fromHost [
         "paths"
         "flake"
-      ] primaryUser.workspace.flake) "Path to the root Phenix flake checkout.";
+      ] primaryUser.workspace.flake) "Path to the phenix-hosts checkout.";
       desktop = readOnlyString (fromHost [
         "paths"
         "desktop"

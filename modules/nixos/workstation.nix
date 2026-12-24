@@ -3,7 +3,7 @@
 {
   imports = [
     inputs.disko.nixosModules.disko
-    inputs.phenix-de.nixosModules.default
+    inputs.phenix.nixosModules.default
     (import ./context.nix { inherit inventory; })
     (import ./home-manager.nix { inherit inputs; })
     (import ./sops.nix { inherit inputs; })

@@ -5,34 +5,19 @@
 
   inputs = {
     den.url = "github:denful/den";
-    disko.follows = "phenix-pins/disko";
-    flake-file.follows = "phenix-pins/flake-file";
-    flake-parts.follows = "phenix-pins/flake-parts";
-    home-manager.follows = "phenix-pins/home-manager";
-    nixpkgs.follows = "phenix-pins/nixpkgs";
-    phenix-de = {
-      url = "github:matthis-k/phenix-de";
-      inputs = {
-        flake-parts.follows = "flake-parts";
-        home-manager.follows = "home-manager";
-        phenix-flake-ci.follows = "phenix-flake-ci";
-        phenix-pins.follows = "phenix-pins";
-      };
+    disko = {
+      url = "github:nix-community/disko";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
+    flake-file.url = "github:vic/flake-file";
+    flake-parts.follows = "phenix/flake-parts";
+    home-manager.follows = "phenix/home-manager";
+    nixpkgs.follows = "phenix/nixpkgs";
+    phenix.url = "github:matthis-k/phenix/dev";
     phenix-flake-ci.url = "github:matthis-k/phenix-flake-ci";
-    phenix-nvim = {
-      url = "github:matthis-k/phenix-nvim";
-      inputs = {
-        flake-parts.follows = "flake-parts";
-        phenix-ai-nvim.inputs.phenix-ai-fbp.inputs.phenix-flake-ci.follows = "phenix-flake-ci";
-        phenix-flake-ci.follows = "phenix-flake-ci";
-        phenix-pins.follows = "phenix-pins";
-      };
+    sops-nix = {
+      url = "github:Mic92/sops-nix";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
-    phenix-pins = {
-      url = "github:matthis-k/phenix-pins";
-      inputs.phenix-flake-ci.follows = "phenix-flake-ci";
-    };
-    sops-nix.follows = "phenix-pins/sops-nix";
   };
 }

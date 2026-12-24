@@ -70,7 +70,5 @@ in
       devTools = import ./home/dev-tools.nix;
       git = standaloneHomeModule (import ./home/git.nix);
     };
-
-    flakeModules.default = import ./flake-module.nix;
   };
 }

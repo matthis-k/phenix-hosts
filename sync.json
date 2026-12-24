@@ -1,7 +1,0 @@
-{
-  "dependsOn": ["phenix-pins", "phenix-packages", "phenix-de", "phenix-nvim"],
-  "updateInputs": ["phenix-pins", "phenix-packages", "phenix-de", "phenix-nvim"],
-  "checks": [
-    "nix flake check"
-  ]
-}

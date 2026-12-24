@@ -3,22 +3,22 @@
     "aquamarine": {
       "inputs": {
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "hyprwayland-scanner": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprwayland-scanner"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -108,7 +108,7 @@
     "catppuccin-breeze-cursors": {
       "inputs": {
         "nixpkgs": [
-          "phenix-de",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -144,7 +144,6 @@
     "disko": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
           "nixpkgs"
         ]
       },
@@ -165,7 +164,7 @@
     "firefox-addons": {
       "inputs": {
         "nixpkgs": [
-          "phenix-de",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -235,7 +234,7 @@
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
-          "phenix-pins",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -291,7 +290,7 @@
     "home-manager": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -312,17 +311,17 @@
     "hyprcursor": {
       "inputs": {
         "hyprlang": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprlang"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -344,17 +343,17 @@
     "hyprgraphics": {
       "inputs": {
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -385,9 +384,9 @@
         "hyprutils": "hyprutils",
         "hyprwayland-scanner": "hyprwayland-scanner",
         "hyprwire": "hyprwire",
-        "nixpkgs": "nixpkgs_3",
+        "nixpkgs": "nixpkgs",
         "pre-commit-hooks": "pre-commit-hooks",
-        "systems": "systems_2",
+        "systems": "systems",
         "xdph": "xdph"
       },
       "locked": {
@@ -408,42 +407,42 @@
     "hyprland-guiutils": {
       "inputs": {
         "aquamarine": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "aquamarine"
         ],
         "hyprgraphics": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprgraphics"
         ],
         "hyprlang": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprlang"
         ],
         "hyprtoolkit": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprtoolkit"
         ],
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "hyprwayland-scanner": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprwayland-scanner"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -465,12 +464,12 @@
     "hyprland-protocols": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -492,17 +491,17 @@
     "hyprlang": {
       "inputs": {
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -524,37 +523,37 @@
     "hyprtoolkit": {
       "inputs": {
         "aquamarine": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "aquamarine"
         ],
         "hyprgraphics": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprgraphics"
         ],
         "hyprlang": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprlang"
         ],
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "hyprwayland-scanner": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprwayland-scanner"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -576,12 +575,12 @@
     "hyprutils": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -603,12 +602,12 @@
     "hyprwayland-scanner": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -630,17 +629,17 @@
     "hyprwire": {
       "inputs": {
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -659,32 +658,14 @@
         "type": "github"
       }
     },
-    "import-tree": {
-      "locked": {
-        "lastModified": 1784254960,
-        "narHash": "sha256-iI88R3wHz8wTKQb5orvpc51L/Xr64AJyxid/0MKa/b8=",
-        "owner": "vic",
-        "repo": "import-tree",
-        "rev": "4ebb10ae17d5f1ad366e7aef5b92cb8eecf24f69",
-        "type": "github"
-      },
-      "original": {
-        "owner": "vic",
-        "repo": "import-tree",
-        "type": "github"
-      }
-    },
     "neovim-nightly": {
       "inputs": {
         "flake-parts": [
-          "phenix-nvim",
+          "phenix",
           "flake-parts"
         ],
         "neovim-src": "neovim-src",
-        "nixpkgs": [
-          "phenix-nvim",
-          "nixpkgs"
-        ]
+        "nixpkgs": "nixpkgs_2"
       },
       "locked": {
         "lastModified": 1789603438,
@@ -719,7 +700,7 @@
     "nix-index-database": {
       "inputs": {
         "nixpkgs": [
-          "phenix-de",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -740,7 +721,7 @@
     "nix-wrapper-modules": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -760,54 +741,6 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1783776592,
-        "narHash": "sha256-UgCQzxeWI75XM8G+hPrPh+MKzEPjG3SpAj7dtqSbksA=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "e7a3ca8092b61ff85b6a45bf863ea2b2d6a661b3",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "e7a3ca8092b61ff85b6a45bf863ea2b2d6a661b3",
-        "type": "github"
-      }
-    },
-    "nixpkgs-stable": {
-      "locked": {
-        "lastModified": 1797808816,
-        "narHash": "sha256-vJFigjmXHH8iHNqF5rExgZeRZktXNgyxaGLo+jFnY28=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "1fbe61b5b2777efca71359c92e61e1a638760997",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-26.11",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_2": {
-      "locked": {
-        "lastModified": 1783776592,
-        "narHash": "sha256-UgCQzxeWI75XM8G+hPrPh+MKzEPjG3SpAj7dtqSbksA=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "e7a3ca8092b61ff85b6a45bf863ea2b2d6a661b3",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "e7a3ca8092b61ff85b6a45bf863ea2b2d6a661b3",
-        "type": "github"
-      }
-    },
-    "nixpkgs_3": {
-      "locked": {
         "lastModified": 1794042290,
         "narHash": "sha256-ziZn2PvCJE5JEEpqTdxXwJpPB+L3YqoCpTAMCzyaP3U=",
         "owner": "NixOS",
@@ -822,7 +755,23 @@
         "type": "github"
       }
     },
-    "nixpkgs_4": {
+    "nixpkgs_2": {
+      "locked": {
+        "lastModified": 1789370336,
+        "narHash": "sha256-6RSEDHIWQtesQKWSu5qRai8L2h4KgCgMEfJHstW99G4=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "c7def046b9a883d46974757852106483d741586f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_3": {
       "locked": {
         "lastModified": 1797460341,
         "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
@@ -841,12 +790,12 @@
     "nur": {
       "inputs": {
         "flake-parts": [
-          "phenix-de",
+          "phenix",
           "stylix",
           "flake-parts"
         ],
         "nixpkgs": [
-          "phenix-de",
+          "phenix",
           "stylix",
           "nixpkgs"
         ]
@@ -865,131 +814,78 @@
         "type": "github"
       }
     },
-    "phenix-ai": {
-      "inputs": {
-        "nixpkgs": "nixpkgs"
-      },
-      "locked": {
-        "lastModified": 1792970367,
-        "narHash": "sha256-HVx6w4j5iBSfzlCm/yPNabFMSZngdmcQTpYdEA7NMbM=",
-        "owner": "matthis-k",
-        "repo": "phenix-ai",
-        "rev": "ead8fb49bb58180e2c0d109d984376eaf11580c5",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-ai",
-        "rev": "ead8fb49bb58180e2c0d109d984376eaf11580c5",
-        "type": "github"
-      }
-    },
-    "phenix-ai-fbp": {
-      "inputs": {
-        "nixpkgs": "nixpkgs_2",
-        "phenix-flake-ci": [
-          "phenix-flake-ci"
-        ]
-      },
-      "locked": {
-        "lastModified": 1797937987,
-        "narHash": "sha256-kQ/38pkKXeD6p40ANUixqQQN1YN36JRiz5nrgk4Y2Fo=",
-        "owner": "matthis-k",
-        "repo": "phenix-ai",
-        "rev": "5992e4ab1cbc101e40ab894dcf9e679ed311be2f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-ai",
-        "rev": "5992e4ab1cbc101e40ab894dcf9e679ed311be2f",
-        "type": "github"
-      }
-    },
-    "phenix-ai-nvim": {
-      "inputs": {
-        "nixpkgs": [
-          "phenix-nvim",
-          "phenix-ai-nvim",
-          "phenix-ai",
-          "nixpkgs"
-        ],
-        "phenix-ai": [
-          "phenix-nvim",
-          "phenix-ai"
-        ],
-        "phenix-ai-fbp": "phenix-ai-fbp",
-        "phenix-flake-ci": [
-          "phenix-nvim",
-          "phenix-flake-ci"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798024704,
-        "narHash": "sha256-qEeOz1j5y0HzrSX99ux6+1XT685vBsCofb1d34ZWMSc=",
-        "owner": "matthis-k",
-        "repo": "phenix-ai.nvim",
-        "rev": "2a5723c9ce9b8ea0daeab5b9e1b9a7ffacbf450f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-ai.nvim",
-        "rev": "2a5723c9ce9b8ea0daeab5b9e1b9a7ffacbf450f",
-        "type": "github"
-      }
-    },
-    "phenix-de": {
+    "phenix": {
       "inputs": {
         "catppuccin-breeze-cursors": "catppuccin-breeze-cursors",
         "firefox-addons": "firefox-addons",
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "home-manager": [
-          "home-manager"
-        ],
-        "hyprland": [
-          "phenix-de",
-          "phenix-pins",
-          "hyprland"
-        ],
+        "flake-parts": "flake-parts",
+        "home-manager": "home-manager",
+        "hyprland": "hyprland",
+        "neovim-nightly": "neovim-nightly",
         "nix-index-database": "nix-index-database",
-        "nix-wrapper-modules": [
-          "phenix-de",
-          "phenix-pins",
-          "nix-wrapper-modules"
-        ],
-        "nixpkgs": [
-          "phenix-de",
-          "phenix-pins",
-          "nixpkgs"
-        ],
-        "phenix-flake-ci": [
-          "phenix-flake-ci"
-        ],
-        "phenix-pins": [
-          "phenix-pins"
-        ],
-        "phenix-qt-lib": "phenix-qt-lib",
+        "nix-wrapper-modules": "nix-wrapper-modules",
+        "nixpkgs": "nixpkgs_3",
+        "phenix-ai-legacy": "phenix-ai-legacy",
+        "plugins-pick-resession-nvim": "plugins-pick-resession-nvim",
+        "rust-overlay": "rust-overlay",
         "stylix": "stylix",
         "zen-flake": "zen-flake"
       },
       "locked": {
-        "lastModified": 1798025620,
-        "narHash": "sha256-/bx//wB5Ks1hbbXxchzFo+u+HBW+XEsQGP2nYnyomsE=",
+        "lastModified": 1798136493,
+        "narHash": "sha256-Ni9+709LlTfzTMwXG/8UixS9nc3kkVXjI+oLAHhzXaU=",
         "owner": "matthis-k",
-        "repo": "phenix-de",
-        "rev": "e9cdf93fbfb019a542a8729809bc6eb09c088a83",
+        "repo": "phenix",
+        "rev": "ded8dbbbae8e72ae2a469f327181d38b89e7d754",
         "type": "github"
       },
       "original": {
         "owner": "matthis-k",
-        "repo": "phenix-de",
+        "ref": "dev",
+        "repo": "phenix",
+        "type": "github"
+      }
+    },
+    "phenix-ai-legacy": {
+      "inputs": {
+        "nixpkgs": [
+          "phenix",
+          "nixpkgs"
+        ],
+        "phenix-flake-ci": "phenix-flake-ci"
+      },
+      "locked": {
+        "lastModified": 1793203798,
+        "narHash": "sha256-OkygAkFMTlspWWJdBwMwyyHBPlafC/FlQApjHBCIIV0=",
+        "owner": "matthis-k",
+        "repo": "phenix-ai",
+        "rev": "dbfe3476f50e7e84cfc2defd1d7bfc9c16cfcfa8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "matthis-k",
+        "repo": "phenix-ai",
+        "rev": "dbfe3476f50e7e84cfc2defd1d7bfc9c16cfcfa8",
         "type": "github"
       }
     },
     "phenix-flake-ci": {
+      "locked": {
+        "lastModified": 1793202310,
+        "narHash": "sha256-Qe4vaKFmlIQKRNEVLT3iTyJX7u06kR42F2LbSHTCj0E=",
+        "owner": "matthis-k",
+        "repo": "phenix-flake-ci",
+        "rev": "cd2403a45333a5211775bdf01b3ce45f28e02e5f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "matthis-k",
+        "repo": "phenix-flake-ci",
+        "rev": "cd2403a45333a5211775bdf01b3ce45f28e02e5f",
+        "type": "github"
+      }
+    },
+    "phenix-flake-ci_2": {
       "locked": {
         "lastModified": 1798023624,
         "narHash": "sha256-+WYvY+eNj+AM9987Y/MPPCmnh+6+MiMzFfTZQOaBNsI=",
@@ -1001,111 +897,6 @@
       "original": {
         "owner": "matthis-k",
         "repo": "phenix-flake-ci",
-        "type": "github"
-      }
-    },
-    "phenix-nvim": {
-      "inputs": {
-        "flake-parts": [
-          "flake-parts"
-        ],
-        "neovim-nightly": "neovim-nightly",
-        "nix-wrapper-modules": [
-          "phenix-nvim",
-          "phenix-pins",
-          "nix-wrapper-modules"
-        ],
-        "nixpkgs": [
-          "phenix-nvim",
-          "phenix-pins",
-          "nixpkgs"
-        ],
-        "phenix-ai": "phenix-ai",
-        "phenix-ai-nvim": "phenix-ai-nvim",
-        "phenix-flake-ci": [
-          "phenix-flake-ci"
-        ],
-        "phenix-pins": [
-          "phenix-pins"
-        ],
-        "plugins-pick-resession-nvim": "plugins-pick-resession-nvim"
-      },
-      "locked": {
-        "lastModified": 1798036067,
-        "narHash": "sha256-YQRN9OnxBqAqgn6pXfbCcxLFw3wf9GKDvg1xVxB65BA=",
-        "owner": "matthis-k",
-        "repo": "phenix-nvim",
-        "rev": "288d6c4b195331b5b1bd7f53825cd8e5d41d1aee",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-nvim",
-        "type": "github"
-      }
-    },
-    "phenix-pins": {
-      "inputs": {
-        "disko": "disko",
-        "flake-file": "flake-file",
-        "flake-parts": "flake-parts",
-        "home-manager": "home-manager",
-        "hyprland": "hyprland",
-        "import-tree": "import-tree",
-        "nix-wrapper-modules": "nix-wrapper-modules",
-        "nixpkgs": "nixpkgs_4",
-        "nixpkgs-stable": "nixpkgs-stable",
-        "phenix-flake-ci": [
-          "phenix-flake-ci"
-        ],
-        "rust-overlay": "rust-overlay",
-        "sops-nix": "sops-nix"
-      },
-      "locked": {
-        "lastModified": 1798024082,
-        "narHash": "sha256-SpAEKGB29bvYazn6z30PQWJMsqvrWooGYXfsBdQclOk=",
-        "owner": "matthis-k",
-        "repo": "phenix-pins",
-        "rev": "620f5fbe07c7cf97da300498cfa20c911c7700dd",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-pins",
-        "type": "github"
-      }
-    },
-    "phenix-qt-lib": {
-      "inputs": {
-        "flake-parts": [
-          "phenix-de",
-          "flake-parts"
-        ],
-        "nixpkgs": [
-          "phenix-de",
-          "nixpkgs"
-        ],
-        "phenix-flake-ci": [
-          "phenix-de",
-          "phenix-flake-ci"
-        ],
-        "phenix-pins": [
-          "phenix-de",
-          "phenix-pins"
-        ]
-      },
-      "locked": {
-        "lastModified": 1798024630,
-        "narHash": "sha256-dMlbYEqeYbutzWRdT2UQryDgh65S1g6BH3nstED5GJQ=",
-        "owner": "matthis-k",
-        "repo": "phenix-qt-lib",
-        "rev": "30d80e637fa3a2861224b81edfca045e7ce3be25",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-qt-lib",
-        "rev": "30d80e637fa3a2861224b81edfca045e7ce3be25",
         "type": "github"
       }
     },
@@ -1129,7 +920,7 @@
       "inputs": {
         "flake-compat": "flake-compat",
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ]
@@ -1151,40 +942,29 @@
     "root": {
       "inputs": {
         "den": "den",
-        "disko": [
-          "phenix-pins",
-          "disko"
-        ],
-        "flake-file": [
-          "phenix-pins",
-          "flake-file"
-        ],
+        "disko": "disko",
+        "flake-file": "flake-file",
         "flake-parts": [
-          "phenix-pins",
+          "phenix",
           "flake-parts"
         ],
         "home-manager": [
-          "phenix-pins",
+          "phenix",
           "home-manager"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "nixpkgs"
         ],
-        "phenix-de": "phenix-de",
-        "phenix-flake-ci": "phenix-flake-ci",
-        "phenix-nvim": "phenix-nvim",
-        "phenix-pins": "phenix-pins",
-        "sops-nix": [
-          "phenix-pins",
-          "sops-nix"
-        ]
+        "phenix": "phenix",
+        "phenix-flake-ci": "phenix-flake-ci_2",
+        "sops-nix": "sops-nix"
       }
     },
     "rust-overlay": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "nixpkgs"
         ]
       },
@@ -1205,7 +985,6 @@
     "sops-nix": {
       "inputs": {
         "nixpkgs": [
-          "phenix-pins",
           "nixpkgs"
         ]
       },
@@ -1231,16 +1010,16 @@
         "base16-vim": "base16-vim",
         "firefox-gnome-theme": "firefox-gnome-theme",
         "flake-parts": [
-          "phenix-de",
+          "phenix",
           "flake-parts"
         ],
         "gnome-shell": "gnome-shell",
         "nixpkgs": [
-          "phenix-de",
+          "phenix",
           "nixpkgs"
         ],
         "nur": "nur",
-        "systems": "systems",
+        "systems": "systems_2",
         "tinted-kitty": "tinted-kitty",
         "tinted-schemes": "tinted-schemes",
         "tinted-tmux": "tinted-tmux",
@@ -1262,6 +1041,21 @@
     },
     "systems": {
       "locked": {
+        "lastModified": 1689347949,
+        "narHash": "sha256-12tWmuL2zgBgZkdoB6qXZsgJEH9LR3oUgpaQq2RbI80=",
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "rev": "31732fcf5e8fea42e59c2488ad31a0e651500f68",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default-linux",
+        "type": "github"
+      }
+    },
+    "systems_2": {
+      "locked": {
         "lastModified": 1774449309,
         "narHash": "sha256-brhZ8DmuGtzkCYHJg4HEd602amKm89Y9ytsFZ5uWD1w=",
         "owner": "nix-systems",
@@ -1273,21 +1067,6 @@
         "owner": "nix-systems",
         "ref": "future-26.11",
         "repo": "default",
-        "type": "github"
-      }
-    },
-    "systems_2": {
-      "locked": {
-        "lastModified": 1689347949,
-        "narHash": "sha256-12tWmuL2zgBgZkdoB6qXZsgJEH9LR3oUgpaQq2RbI80=",
-        "owner": "nix-systems",
-        "repo": "default-linux",
-        "rev": "31732fcf5e8fea42e59c2488ad31a0e651500f68",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-systems",
-        "repo": "default-linux",
         "type": "github"
       }
     },
@@ -1358,47 +1137,47 @@
     "xdph": {
       "inputs": {
         "aquamarine": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "aquamarine"
         ],
         "hyprgraphics": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprgraphics"
         ],
         "hyprland-protocols": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprland-protocols"
         ],
         "hyprlang": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprlang"
         ],
         "hyprtoolkit": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprtoolkit"
         ],
         "hyprutils": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprutils"
         ],
         "hyprwayland-scanner": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "hyprwayland-scanner"
         ],
         "nixpkgs": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "nixpkgs"
         ],
         "systems": [
-          "phenix-pins",
+          "phenix",
           "hyprland",
           "systems"
         ]
@@ -1420,11 +1199,11 @@
     "zen-flake": {
       "inputs": {
         "home-manager": [
-          "phenix-de",
+          "phenix",
           "home-manager"
         ],
         "nixpkgs": [
-          "phenix-de",
+          "phenix",
           "nixpkgs"
         ]
       },
