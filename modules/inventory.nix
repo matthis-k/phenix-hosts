@@ -16,8 +16,8 @@ let
       workspace = rec {
         root = "${homeDirectory}/phenix";
         repositories = "${root}/repos";
-        flake = "${repositories}/phenix";
-        desktop = "${repositories}/phenix-de";
+        flake = "${repositories}/phenix-hosts";
+        desktop = "${repositories}/phenix/desktop";
       };
     };
   };

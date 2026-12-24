@@ -27,7 +27,7 @@ let
           shift
           flake="''${PHENIX_FLAKE:-$default_flake}"
           if [ ! -e "$flake/flake.nix" ]; then
-            flake="github:matthis-k/phenix"
+            flake="github:matthis-k/phenix-hosts"
           fi
           host="''${PHENIX_HOST:-$(${pkgs.coreutils}/bin/cat /etc/hostname)}"
           exec /run/wrappers/bin/sudo /run/current-system/sw/bin/nixos-rebuild \
@@ -53,7 +53,7 @@ in
     (import ./users-matthisk-ssh.nix { inherit inventory; })
     ./dev-tools.nix
     ./git.nix
-    inputs.phenix-de.homeModules.default
+    inputs.phenix.homeModules.default
   ];
 
   config = {
@@ -62,7 +62,7 @@ in
     home = {
       packages = [
         phenixCli
-        inputs.phenix-nvim.packages.${system}.nvim-nix
+        inputs.phenix.packages.${system}.nvim-nix
       ];
 
       file.".config/hypr/nix-import.lua" = lib.mkIf enableRuntimeLuaImport {

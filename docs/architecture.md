@@ -7,8 +7,7 @@
 - **flake-file** is the source of truth for flake inputs in `modules/inputs.nix` and
   generates the static `flake.nix` required by Nix.
 - **flake-parts** remains the output composition layer. It owns per-system outputs,
-  the development shell, public module re-exports, and the flake module exported to
-  the root Phenix superflake.
+  the development shell, and the public module re-exports.
 - **Den** owns the entity graph: concrete hosts, their users, and the routing of a
   user's NixOS and Home Manager contributions.
 

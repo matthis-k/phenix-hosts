@@ -40,7 +40,7 @@ in
     paths = {
       root = readOnlyString primaryUser.workspace.root "Root directory of the local Phenix workspace.";
       repositories = readOnlyString primaryUser.workspace.repositories "Directory containing the Phenix repositories.";
-      flake = readOnlyString primaryUser.workspace.flake "Path to the root Phenix flake checkout.";
+      flake = readOnlyString primaryUser.workspace.flake "Path to the phenix-hosts checkout.";
       desktop = readOnlyString primaryUser.workspace.desktop "Path to the Phenix desktop checkout.";
       secrets = readOnlyString inventory.secretDirectory "Runtime directory containing decrypted Phenix secrets.";
     };

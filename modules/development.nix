@@ -51,7 +51,6 @@
               "deadnix"
               "actionlint"
               "workflow-sync"
-              "pin-policy"
               "agent-boundary"
               "login-hash"
             ];
@@ -97,18 +96,6 @@
                     fi
                   done
                 '';
-              };
-
-              pin-policy = maintenanceLib.mkPinPolicyCommand {
-                owner = "matthis-k";
-                repoPattern = "^phenix";
-                checks = [
-                  "branch"
-                  "shared"
-                ];
-                mode = "report";
-                sharedInput = "phenix-pins";
-                independentInputs = inputs.phenix-pins.lib.independentNixpkgs;
               };
 
               nix-format = {
