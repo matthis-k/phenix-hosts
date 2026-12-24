@@ -23,8 +23,9 @@ assert !laptop || settings.initial_session.command != settings.default_session.c
 assert cfg.programs.phenix-lock.enable && cfg.services.hypridle.enable;
 assert !cfg.security.pam.services.greetd.allowNullPassword;
 assert !cfg.security.pam.services.phenix-lock.allowNullPassword;
-assert cfg.services.gnome.gnome-keyring.enable && !cfg.services.gnome.gcr-ssh-agent.enable;
-assert cfg.security.pam.services.login.enableGnomeKeyring;
+assert cfg.services.oo7.enable && !cfg.services.gnome.gnome-keyring.enable;
+assert !cfg.services.gnome.gcr-ssh-agent.enable;
+assert cfg.security.pam.services.login.oo7.enable;
 assert account.password == null;
 assert cfg.users.mutableUsers == !(builtins.pathExists hashFile);
 assert !cfg.services.openssh.settings.PasswordAuthentication;
