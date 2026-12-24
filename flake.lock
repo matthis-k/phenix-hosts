@@ -828,7 +828,7 @@
       },
       "original": {
         "owner": "matthis-k",
-        "ref": "dev",
+        "ref": "main",
         "repo": "phenix",
         "type": "github"
       }
