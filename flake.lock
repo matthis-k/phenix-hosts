@@ -665,7 +665,10 @@
           "flake-parts"
         ],
         "neovim-src": "neovim-src",
-        "nixpkgs": "nixpkgs_2"
+        "nixpkgs": [
+          "phenix",
+          "nixpkgs"
+        ]
       },
       "locked": {
         "lastModified": 1789603438,
@@ -757,22 +760,6 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1789370336,
-        "narHash": "sha256-6RSEDHIWQtesQKWSu5qRai8L2h4KgCgMEfJHstW99G4=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "c7def046b9a883d46974757852106483d741586f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixpkgs-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
-    "nixpkgs_3": {
-      "locked": {
         "lastModified": 1797460341,
         "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
         "owner": "NixOS",
@@ -824,7 +811,7 @@
         "neovim-nightly": "neovim-nightly",
         "nix-index-database": "nix-index-database",
         "nix-wrapper-modules": "nix-wrapper-modules",
-        "nixpkgs": "nixpkgs_3",
+        "nixpkgs": "nixpkgs_2",
         "phenix-ai-legacy": "phenix-ai-legacy",
         "plugins-pick-resession-nvim": "plugins-pick-resession-nvim",
         "rust-overlay": "rust-overlay",
@@ -832,16 +819,16 @@
         "zen-flake": "zen-flake"
       },
       "locked": {
-        "lastModified": 1798136493,
-        "narHash": "sha256-Ni9+709LlTfzTMwXG/8UixS9nc3kkVXjI+oLAHhzXaU=",
+        "lastModified": 1798143063,
+        "narHash": "sha256-w3R5R+mDSlr/egs/0qvDNeLcFf5FsFZdWYF9JOpsfc4=",
         "owner": "matthis-k",
         "repo": "phenix",
-        "rev": "ded8dbbbae8e72ae2a469f327181d38b89e7d754",
+        "rev": "ecad19de9f6f1973d17038167f36fd3549da9177",
         "type": "github"
       },
       "original": {
         "owner": "matthis-k",
-        "ref": "dev",
+        "ref": "main",
         "repo": "phenix",
         "type": "github"
       }
