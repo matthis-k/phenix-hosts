@@ -813,18 +813,17 @@
         "nix-index-database": "nix-index-database",
         "nix-wrapper-modules": "nix-wrapper-modules",
         "nixpkgs": "nixpkgs_2",
-        "phenix-ai-legacy": "phenix-ai-legacy",
         "plugins-pick-resession-nvim": "plugins-pick-resession-nvim",
         "rust-overlay": "rust-overlay",
         "stylix": "stylix",
         "zen-flake": "zen-flake"
       },
       "locked": {
-        "lastModified": 1798283294,
-        "narHash": "sha256-YYMHu8c0aUTN4ptZ3MVsJkaDH/n3HKCbZJFhUizeF5s=",
+        "lastModified": 1798315081,
+        "narHash": "sha256-P+S2P1u63D6IYajDzhttP0dTZo2DZiOzwzCDBv005gs=",
         "owner": "matthis-k",
         "repo": "phenix",
-        "rev": "38b82e6646780f1b1e5a26b32e8b49f9bc6d9c23",
+        "rev": "3c4aebf15ffdd2a93aff8b9b0710beddf298ca60",
         "type": "github"
       },
       "original": {
@@ -834,46 +833,7 @@
         "type": "github"
       }
     },
-    "phenix-ai-legacy": {
-      "inputs": {
-        "nixpkgs": [
-          "phenix",
-          "nixpkgs"
-        ],
-        "phenix-flake-ci": "phenix-flake-ci"
-      },
-      "locked": {
-        "lastModified": 1793203798,
-        "narHash": "sha256-OkygAkFMTlspWWJdBwMwyyHBPlafC/FlQApjHBCIIV0=",
-        "owner": "matthis-k",
-        "repo": "phenix-ai",
-        "rev": "dbfe3476f50e7e84cfc2defd1d7bfc9c16cfcfa8",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-ai",
-        "rev": "dbfe3476f50e7e84cfc2defd1d7bfc9c16cfcfa8",
-        "type": "github"
-      }
-    },
     "phenix-flake-ci": {
-      "locked": {
-        "lastModified": 1793202310,
-        "narHash": "sha256-Qe4vaKFmlIQKRNEVLT3iTyJX7u06kR42F2LbSHTCj0E=",
-        "owner": "matthis-k",
-        "repo": "phenix-flake-ci",
-        "rev": "cd2403a45333a5211775bdf01b3ce45f28e02e5f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "matthis-k",
-        "repo": "phenix-flake-ci",
-        "rev": "cd2403a45333a5211775bdf01b3ce45f28e02e5f",
-        "type": "github"
-      }
-    },
-    "phenix-flake-ci_2": {
       "locked": {
         "lastModified": 1798023624,
         "narHash": "sha256-+WYvY+eNj+AM9987Y/MPPCmnh+6+MiMzFfTZQOaBNsI=",
@@ -945,7 +905,7 @@
           "nixpkgs"
         ],
         "phenix": "phenix",
-        "phenix-flake-ci": "phenix-flake-ci_2",
+        "phenix-flake-ci": "phenix-flake-ci",
         "sops-nix": "sops-nix"
       }
     },
