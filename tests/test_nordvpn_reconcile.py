@@ -394,6 +394,180 @@ class ReconcileTests(unittest.TestCase):
 
 
 
+SERVER = {"hostname": "de1.example", "name": "Germany #1", "country": "Germany", "city": "Berlin"}
+
+
+def update(state, details=True, source="MANUAL", **asked):
+    """A status update as NordVPN 6.1.1 sends it."""
+    message = {"state": state, "byUser": True, **(SERVER if details else {})}
+    if state != "DISCONNECTED":
+        message["parameters"] = {"source": source, "group": "UNDEFINED", **asked}
+    return message
+
+
+OFF = [update("DISCONNECTED"), update("DISCONNECTED", False)]
+
+
+def connecting(**asked):
+    return [update("CONNECTING", False, **asked), update("CONNECTING", **asked), update("CONNECTED", **asked)]
+
+
+class FakeFeed:
+    def __init__(self):
+        self.updates = [update("DISCONNECTED", False)]
+
+    def read(self):
+        updates, self.updates = self.updates, []
+        return updates
+
+    def close(self):
+        pass
+
+
+class UserChangeTests(unittest.TestCase):
+    """A person using NordVPN's own app or tray icon while the live feed runs."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.store = vpn.Store(Path(directory.name), start_enabled=True, dedicated=True)
+        self.fake = Fake()
+        self.fake.ready = True
+        self.feed = FakeFeed()
+        self.time = 0
+        self.worker = vpn.Reconciler(self.store, self.fake, dedicated=True, clock=lambda: self.time)
+        self.worker.follow(self.feed)
+        # Our own commands show up in the feed exactly like a person's.
+        apply = self.fake.apply
+
+        def applied(args, current=None):
+            if self.fake.succeed:
+                self.feed.updates += connecting(group="DEDICATED_IP") if args[0] == "connect" else OFF
+            return apply(args, current)
+        self.fake.apply = applied
+
+    def run_for(self, seconds):
+        for _ in range(int(seconds * 2)):
+            self.worker.tick()
+            self.time += 0.5
+
+    def vendor(self, state, *updates):
+        self.fake.state = state
+        self.feed.updates += updates
+
+    def connect(self):
+        self.run_for(2)
+        self.assertEqual(self.fake.state, "connected")
+        self.fake.calls.clear()
+
+    def test_disconnect_in_the_app_stays_off(self):
+        self.connect()
+        self.vendor("disconnected", *OFF)
+        self.run_for(30)
+        self.assertFalse(self.store.get().enabled)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_late_update_still_explains_a_disconnect(self):
+        self.connect()
+        self.vendor("disconnected", OFF[0])
+        self.run_for(1)
+        self.vendor("disconnected", OFF[1])
+        self.run_for(30)
+        self.assertFalse(self.store.get().enabled)
+        self.assertEqual(self.fake.calls, [])
+
+    def test_lost_connection_keeps_the_wanted_state(self):
+        self.connect()
+        self.vendor("connecting", update("CONNECTING"))
+        self.run_for(5)
+        self.vendor("connected", update("CONNECTED"))
+        self.run_for(5)
+        self.assertEqual(self.fake.calls, [])
+        self.vendor("disconnected", update("DISCONNECTED"))
+        self.run_for(5)
+        self.assertTrue(self.store.get().enabled)
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_ended_login_keeps_the_wanted_state(self):
+        self.connect()
+        self.fake.succeed = False
+        self.fake.auth_state = "auth"
+        self.vendor("disconnected", *OFF)
+        self.run_for(5)
+        self.assertTrue(self.store.get().enabled)
+
+    def test_nordvpn_shutting_down_keeps_the_wanted_state(self):
+        self.connect()
+        self.fake.state = "unavailable"
+        self.feed.read = lambda: None
+        self.run_for(5)
+        self.assertTrue(self.store.get().enabled)
+        self.assertIsNone(self.worker.feed)
+
+    def test_connect_in_the_app_turns_it_on_with_that_place(self):
+        self.store.set(False)
+        self.run_for(1)
+        self.vendor("connecting", *connecting(country="United States")[:2])
+        self.run_for(10)
+        self.vendor("connected", update("CONNECTED", country="United States", city="New York"))
+        self.run_for(30)
+        self.assertEqual(self.fake.calls, [])
+        self.assertEqual(self.store.get().target, "United_States/New_York")
+        self.assertTrue(self.store.get().enabled)
+
+    def test_switching_place_in_the_app_is_remembered(self):
+        self.connect()
+        self.vendor("connected", *connecting(country="France"))
+        self.run_for(10)
+        self.assertEqual(self.store.get().target, "France")
+        self.assertEqual(self.fake.calls, [])
+
+    def test_automatic_connect_is_not_a_users_choice(self):
+        self.store.set(False)
+        self.run_for(1)
+        self.vendor("connected", *connecting(source="AUTO"))
+        self.run_for(5)
+        self.assertFalse(self.store.get().enabled)
+        self.assertEqual(self.fake.calls, [["disconnect"]])
+
+    def test_failed_connect_changes_nothing(self):
+        self.connect()
+        self.vendor("disconnected", *connecting(country="France")[:2], *OFF)
+        self.run_for(5)
+        self.assertTrue(self.store.get().enabled)
+        self.assertEqual(self.store.get().target, "default")
+
+    def test_newer_phenix_request_wins(self):
+        self.connect()
+        self.vendor("disconnected", *OFF)
+        self.store.set(True, "France")
+        self.run_for(5)
+        self.assertEqual(self.store.get().target, "France")
+        self.assertTrue(self.store.get().enabled)
+
+    def test_requested_places(self):
+        for asked, target in [
+            ({}, "fastest"), ({"group": "DEDICATED_IP", "country": "Germany"}, "Dedicated_IP"),
+            ({"group": "DOUBLE_VPN"}, "Double_VPN"), ({"serverName": "de12"}, "de12"),
+            ({"group": "DEDICATED_SERVER"}, None),
+        ]:
+            self.assertEqual(vpn.place_target(vpn.requested_place(update("CONNECTED", **asked))), target)
+
+    def test_feed_reads_messages_split_anywhere(self):
+        text = "".join(json.dumps(m, indent=2) + "\n" for m in (
+            {"connectionStatus": update("CONNECTED")}, {"updateEvent": "RECENTS_LIST_UPDATE"},
+            {"connectionStatus": OFF[1]}))
+        script = "import sys,time\nfor part in sys.argv[1:]: print(end=part, flush=True); time.sleep(0.2)"
+        feed = vpn.Feed(subprocess.Popen([sys.executable, "-c", script, text[:30], text[30:]],
+                                         stdout=subprocess.PIPE))
+        self.addCleanup(feed.close)
+        seen = []
+        while (updates := feed.read()) is not None:
+            seen += updates
+            time.sleep(0.02)
+        self.assertEqual([item["state"] for item in seen], ["CONNECTED", "DISCONNECTED"])
+
+
 class VendorCommandTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -462,13 +636,19 @@ class ProcessTests(unittest.TestCase):
             self.assertLess(time.monotonic() - start, 2)
 
     def test_live_monitor_wakes_before_periodic_probe_after_offline_boot(self):
+        self.run_service()
+
+    def test_live_feed_turns_a_click_into_the_wanted_state(self):
+        self.run_service(click=True)
+
+    def run_service(self, click=False):
         with tempfile.TemporaryDirectory() as path:
             base = Path(path)
             state = base / "state"
             state.mkdir()
             fake = base / "fixture"
             fake.write_text("#!" + sys.executable + """
-import os, pathlib, sys, time
+import json, os, pathlib, sys, time
 root = pathlib.Path(os.environ["VPN_FIXTURE"])
 args = sys.argv[1:]
 if args == ["monitor"]:
@@ -480,6 +660,21 @@ if args == ["monitor"]:
 elif args[-2:] == ["general", "status"]:
     print("connected:full" if (root / "online").exists() else "disconnected:none")
     (root / "network-checked").touch()
+elif args == ["feed"]:
+    def show(state, **details):
+        print(json.dumps({"connectionStatus": {"state": state, **details}}, indent=2), flush=True)
+    show("DISCONNECTED")
+    while not (root / "connected").exists():
+        time.sleep(0.02)
+    show("CONNECTING")
+    show("CONNECTED", hostname="de1.example", parameters={"source": "MANUAL", "country": "Germany"})
+    while not (root / "clicked").exists():
+        time.sleep(0.02)
+    (root / "connected").unlink()
+    show("DISCONNECTED", hostname="de1.example")
+    time.sleep(0.4)
+    show("DISCONNECTED")
+    time.sleep(30)
 elif args == ["status"]:
     print("Status: Connected" if (root / "connected").exists() else "Status: Disconnected")
 elif args[:1] == ["connect"]:
@@ -495,7 +690,8 @@ else:
             base_args = [sys.executable, str(SOURCE), "--state-dir", str(state), "--nordvpn", str(fake),
                          "--nmcli", str(fake), "--dedicated", "--start-enabled"]
             env = dict(os.environ, VPN_FIXTURE=str(base))
-            service = subprocess.Popen([*base_args, "run"], env=env, stdout=subprocess.DEVNULL,
+            feed = [f"--feed={fake}", "--feed=feed"] if click else []
+            service = subprocess.Popen([*base_args, *feed, "run"], env=env, stdout=subprocess.DEVNULL,
                                        start_new_session=True)
             def wait_for(filename, timeout):
                 deadline = time.monotonic() + timeout
@@ -511,6 +707,18 @@ else:
                 (base / "online").touch()
                 wait_for("connected", 3)
                 self.assertEqual((base / "args").read_text(), "connect Germany")
+                if click:
+                    time.sleep(1.5)
+                    (base / "args").unlink()
+                    (base / "clicked").touch()
+                    deadline = time.monotonic() + 6
+                    while time.monotonic() < deadline:
+                        if not json.loads((state / "intent.json").read_text())["enabled"]:
+                            break
+                        time.sleep(0.02)
+                    self.assertFalse(json.loads((state / "intent.json").read_text())["enabled"])
+                    self.assertFalse((base / "args").exists())
+                    return
                 subprocess.run([*base_args, "disconnect"], stdout=subprocess.DEVNULL,
                                env=env, check=True, timeout=1)
                 # The intent write alone must wake the worker before a 5s poll.
