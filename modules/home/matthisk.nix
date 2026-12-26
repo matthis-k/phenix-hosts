@@ -33,7 +33,7 @@ in
     home = {
       packages = with inputs.phenix.packages.${system}; [
         localsend
-        nvim-nix
+        nvim
         phenix
         phenix-agent
         phenix-canvas
