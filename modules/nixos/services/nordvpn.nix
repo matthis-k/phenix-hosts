@@ -97,7 +97,8 @@ in
     services.resolved.enable = true;
 
     # Every step of NordVPN's DNS setup and teardown. If only the servers are
-    # allowed, lookups can also go to the DNS of the local network.
+    # allowed, resolved also waits for the local network's DNS, which the VPN
+    # firewall blocks. Lookups of missing names then hang, stalling ping.
     security.polkit = {
       enable = true;
       extraConfig = ''
