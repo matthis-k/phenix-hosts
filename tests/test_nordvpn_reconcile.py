@@ -377,6 +377,63 @@ class ReconcileTests(unittest.TestCase):
 
 
 
+class VendorCommandTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.store = vpn.Store(Path(self.directory.name), True, True)
+
+    def run_command(self, *words):
+        with patch.object(vpn, "settle", return_value=(0, "")):
+            return vpn.vendor_command(self.store, "/vendor/nordvpn", list(words))
+
+    def test_connect_and_disconnect_change_the_intent(self):
+        for words, enabled, target in [
+            (["d"], False, "default"),
+            (["connect", "Germany", "Berlin"], True, "Germany/Berlin"),
+            (["disconnect"], False, "Germany/Berlin"),
+            (["c"], True, "Germany/Berlin"),
+            (["c", "united", "states", "new", "york"], True, "united states new york"),
+            (["c", "--group", "Dedicated_IP"], True, "Dedicated_IP"),
+            (["c", "-g", "P2P"], True, "P2P"),
+        ]:
+            self.run_command(*words)
+            intent = self.store.get()
+            self.assertEqual((intent.enabled, intent.target), (enabled, target), words)
+
+    def test_completion_help_and_other_commands_reach_nordvpn_unchanged(self):
+        for words in (["connect", "--generate-bash-completion"], ["d", "--help"], ["status"], []):
+            with patch.object(vpn.os, "execv", side_effect=SystemExit) as execv:
+                with self.assertRaises(SystemExit):
+                    self.run_command(*words)
+            execv.assert_called_once_with("/vendor/nordvpn", ["nordvpn", *words])
+        self.assertEqual(self.store.get().revision, "initial")
+
+    def test_rejected_commands_leave_the_intent_alone(self):
+        self.assertEqual(self.run_command("pause", "5m")[0], 1)
+        self.assertEqual(self.run_command("d", "now")[0], 2)
+        with patch.object(vpn.os, "geteuid", return_value=os.geteuid() + 1):
+            self.assertEqual(self.run_command("d")[0], 1)
+        for words in (["c", "--unknown"], ["c", "-g", "P2P", "Germany"]):
+            with patch.object(sys, "stderr"), self.assertRaises(SystemExit):
+                self.run_command(*words)
+        self.assertEqual(self.store.get().revision, "initial")
+
+    def test_reports_how_the_request_settled(self):
+        intent = self.store.set(True, "Germany")
+        for phase, issue, status in [("connected", "", 0), ("sign-in", "", 1),
+                                     ("waiting", "offline", 1), ("retrying", "connect", 1)]:
+            self.store.publish(intent, phase, issue=issue)
+            self.assertEqual(vpn.settle(self.store, intent)[0], status, phase)
+        self.store.publish(intent, "connecting")
+        self.assertIsNone(vpn.outcome(self.store.view(intent), 1))
+        self.assertEqual(vpn.outcome(self.store.view(intent), vpn.SETTLE_SECONDS)[0], 1)
+        off = self.store.set(False)
+        self.assertEqual(vpn.settle(self.store, intent)[0], 1)
+        self.store.publish(off, "off")
+        self.assertEqual(vpn.settle(self.store, off)[0], 0)
+
+
 class ProcessTests(unittest.TestCase):
     def test_new_intent_interrupts_a_stalled_connect_cli(self):
         with tempfile.TemporaryDirectory() as path:
@@ -446,6 +503,10 @@ else:
                     time.sleep(0.02)
                 self.assertFalse((base / "connected").exists())
                 self.assertFalse(json.loads((state / "intent.json").read_text())["enabled"])
+                for words, connected in (["c", "Germany"], True), (["d"], False):
+                    subprocess.run([*base_args, "nordvpn", *words], stdout=subprocess.DEVNULL,
+                                   env=env, check=True, timeout=5)
+                    self.assertEqual((base / "connected").exists(), connected)
             finally:
                 os.killpg(service.pid, 15)
                 service.wait(timeout=3)

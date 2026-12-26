@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import select
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -19,6 +20,9 @@ RECHECK_SECONDS = 5
 # Leave room for both CLI timeouts before the 35s stale-worker deadline.
 IDLE_SECONDS = 22
 STALE_SECONDS = 35
+# A connect attempt may use its whole 25s CLI timeout.
+SETTLE_SECONDS = 45
+SETTLE_GRACE = 5
 RETRY_MIN = 5
 RETRY_MAX = 60
 
@@ -380,6 +384,8 @@ class Reconciler:
                 self.deadline - self.clock(), self.last_issue)
         self.report(f"VPN {action[0]} requested." if result == "done"
                     else f"VPN {action[0]} did not complete; will retry.")
+        # Confirm a finished change right away, a waiting command reports it.
+        return 1 if result == "done" else RECHECK_SECONDS
 
 
 def wait_for_account(store, commands, token_file):
@@ -482,6 +488,74 @@ def supervise(reconciler, commands):
             monitor.stdout.close()
 
 
+def vendor_target(words):
+    """Translate `nordvpn connect` arguments to a destination, None for a plain connect."""
+    parser = argparse.ArgumentParser(prog="nordvpn connect", add_help=False, allow_abbrev=False)
+    parser.add_argument("-g", "--group")
+    parser.add_argument("place", nargs="*")
+    args = parser.parse_intermixed_args(words)
+    if args.group is None:
+        # A country and city stay separate; NordVPN joins longer names with spaces itself.
+        return ("/" if len(args.place) == 2 else " ").join(args.place) or None
+    if args.place:
+        parser.error("choose either a group or a place, Phenix cannot remember both")
+    # NordVPN also accepts a group in place of a destination.
+    return "Dedicated_IP" if args.group.lower() == "dedicated_ip" else args.group
+
+
+def outcome(view, waited):
+    """Exit status and message once a requested change has settled, else None."""
+    phase, issue, place = view["phase"], view["issue"], view["resolvedTarget"]
+    if not view["enabled"]:
+        if phase == "off":
+            return 0, "VPN is off and stays off until you connect again or reboot."
+    elif phase == "connected":
+        return 0, f"VPN is connected ({place})."
+    elif phase == "sign-in":
+        return 1, "VPN is switched on, but NordVPN needs you to sign in: nordvpn login"
+    elif phase == "waiting":
+        return 1, f"VPN is switched on and connects once the network is ready ({issue})."
+    elif phase == "retrying":
+        return 1, f"VPN is switched on, but connecting to {place} failed ({issue}). Phenix keeps retrying."
+    # A snapshot can look stale until the service picks up the change.
+    if phase == "unavailable" and waited >= SETTLE_GRACE:
+        return 1, "The change is saved, but the VPN service is not responding: systemctl status phenix-nordvpn"
+    if waited >= SETTLE_SECONDS:
+        return 1, "The change is saved, but the VPN has not settled yet: nordvpn status"
+    return None
+
+
+def settle(store, intent, poll=0.2):
+    started = time.monotonic()
+    while True:
+        current = store.get()
+        if current.revision != intent.revision:
+            return 1, "Another VPN request replaced this one."
+        result = outcome(store.view(current), time.monotonic() - started)
+        if result:
+            return result
+        time.sleep(poll)
+
+
+def vendor_command(store, nordvpn, words):
+    """Run a `nordvpn` command line, recording connect and disconnect as intent."""
+    command = {"c": "connect", "d": "disconnect"}.get(words[0], words[0]) if words else ""
+    # Shell completion reruns the typed command with its own flag, so a Tab
+    # press must never change the VPN.
+    if (command not in {"connect", "disconnect", "pause"}
+            or any(word in {"-h", "--help", "--generate-bash-completion"} for word in words)):
+        os.execv(nordvpn, ["nordvpn", *words])
+    if command == "pause":
+        return 1, "Phenix would reconnect a paused VPN. Use nordvpn disconnect, then nordvpn connect."
+    if command == "disconnect" and len(words) > 1:
+        return 2, "nordvpn disconnect takes no arguments."
+    # Files written by another user, such as root, would lock the service out.
+    if os.geteuid() != store.path.stat().st_uid:
+        return 1, "Run this as the desktop user, without sudo."
+    target = vendor_target(words[1:]) if command == "connect" else None
+    return settle(store, store.set(command == "connect", target))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -490,11 +564,13 @@ def main():
     parser.add_argument("--dedicated", action="store_true")
     parser.add_argument("--start-enabled", action="store_true")
     parser.add_argument("--token-file", type=Path)
-    parser.add_argument("command", choices=["connect", "disconnect", "intent", "prepare-account", "run"])
-    parser.add_argument("target", nargs="?")
+    parser.add_argument("command", choices=["connect", "disconnect", "intent", "prepare-account", "run", "nordvpn"])
+    parser.add_argument("rest", nargs=argparse.REMAINDER, metavar="target")
     args = parser.parse_args()
-    if args.target is not None and args.command != "connect":
+    if args.rest and args.command not in {"connect", "nordvpn"}:
         parser.error("only connect accepts a target")
+    if len(args.rest) > 1 and args.command == "connect":
+        parser.error("connect accepts one target")
     store = Store(args.state_dir, args.start_enabled, args.dedicated)
     try:
         if args.command == "prepare-account":
@@ -505,12 +581,19 @@ def main():
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 commands = Commands(args.nordvpn, args.nmcli)
                 supervise(Reconciler(store, commands, args.dedicated), commands)
+        elif args.command == "nordvpn":
+            status, message = vendor_command(store, args.nordvpn, args.rest)
+            print(message, file=sys.stderr if status else sys.stdout)
+            raise SystemExit(status)
         else:
+            target = args.rest[0] if args.rest else None
             intent = (store.get() if args.command == "intent"
-                      else store.set(args.command == "connect", args.target))
+                      else store.set(args.command == "connect", target))
             print(json.dumps(store.view(intent)))
     except (OSError, ValueError) as error:
         parser.exit(1, f"phenix-vpn: {error}\n")
+    except KeyboardInterrupt:
+        parser.exit(130, "Stopped waiting. The VPN request stays in place.\n")
 
 
 if __name__ == "__main__":
