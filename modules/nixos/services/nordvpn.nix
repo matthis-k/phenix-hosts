@@ -34,11 +34,6 @@ let
       ${lib.optionalString cfg.dedicatedIp "--dedicated"} \
       ${lib.optionalString cfg.connectByDefault "--start-enabled"} "$@"
   '';
-  # Typed connect and disconnect commands must change the service's intent, or
-  # it would undo them. Everything else goes to NordVPN's own command.
-  nordvpnCommand = pkgs.writeShellScriptBin "nordvpn" ''
-    exec ${lib.getExe' intentTool "phenix-vpn"} nordvpn "$@"
-  '';
 in
 {
   options.phenix.nordvpn = {
@@ -75,7 +70,6 @@ in
     ];
 
     environment.systemPackages = [
-      (lib.hiPrio nordvpnCommand)
       nordvpnPackage
       intentTool
     ];
