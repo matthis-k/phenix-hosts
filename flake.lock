@@ -172,16 +172,17 @@
         "dir": "pkgs/firefox-addons",
         "lastModified": 1787112172,
         "narHash": "sha256-UMk1vXwGwx7dSxHAst6EcOvsryXIRuRF1QIFCz3oG+k=",
-        "owner": "rycee",
-        "repo": "nur-expressions",
+        "ref": "refs/heads/master",
         "rev": "b6890db16471fa96d9223b538bcd30af7ea0a9bb",
-        "type": "gitlab"
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.com/rycee/nur-expressions"
       },
       "original": {
         "dir": "pkgs/firefox-addons",
-        "owner": "rycee",
-        "repo": "nur-expressions",
-        "type": "gitlab"
+        "shallow": true,
+        "type": "git",
+        "url": "https://gitlab.com/rycee/nur-expressions"
       }
     },
     "firefox-gnome-theme": {
@@ -819,11 +820,11 @@
         "zen-flake": "zen-flake"
       },
       "locked": {
-        "lastModified": 1798143063,
-        "narHash": "sha256-w3R5R+mDSlr/egs/0qvDNeLcFf5FsFZdWYF9JOpsfc4=",
+        "lastModified": 1798283294,
+        "narHash": "sha256-YYMHu8c0aUTN4ptZ3MVsJkaDH/n3HKCbZJFhUizeF5s=",
         "owner": "matthis-k",
         "repo": "phenix",
-        "rev": "ecad19de9f6f1973d17038167f36fd3549da9177",
+        "rev": "38b82e6646780f1b1e5a26b32e8b49f9bc6d9c23",
         "type": "github"
       },
       "original": {

@@ -25,7 +25,6 @@ in
         findutils
         gawk
         gh
-        gitFull
         gnumake
         gnugrep
         gnused
@@ -47,7 +46,7 @@ in
         yq-go
         zip
       ];
-      defaultText = lib.literalExpression "with pkgs; [ bat bzip2 coreutils curl diffutils eza fd file findutils gawk gh gitFull gnumake gnugrep gnused gnutar gzip hyperfine jq just moreutils patch ripgrep rsync tokei tree unzip wget which xz yq-go zip ]";
+      defaultText = lib.literalExpression "with pkgs; [ bat bzip2 coreutils curl diffutils eza fd file findutils gawk gh gnumake gnugrep gnused gnutar gzip hyperfine jq just moreutils patch ripgrep rsync tokei tree unzip wget which xz yq-go zip ]";
       description = "Language-agnostic command-line utilities for terminal use, repository work, builds, data processing, archives, and measurement.";
     };
   };
