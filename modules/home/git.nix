@@ -1,7 +1,6 @@
 {
   config,
   lib,
-  pkgs,
   ...
 }:
 let
@@ -10,24 +9,9 @@ let
 in
 {
   programs = {
-    git = {
-      enable = true;
-      package = pkgs.gitFull;
-      settings = {
-        user = {
-          name = config.phenix.user.git.name;
-          email = config.phenix.user.git.email;
-        };
-        pull.rebase = false;
-        merge.conflictstyle = "diff3";
-        init.defaultBranch = "main";
-        core.editor = "nvim";
-      };
-    };
-
-    delta = {
-      enable = true;
-      enableGitIntegration = true;
+    git.settings.user = {
+      name = config.phenix.user.git.name;
+      email = config.phenix.user.git.email;
     };
 
     gh.enable = true;
