@@ -27,8 +27,8 @@ let
     };
 
   nordvpn = lib.getExe' nordvpnPackage "nordvpn";
-  # NordVPN's own app and tray icon talk to its daemon directly. Its live
-  # updates are the only way to notice a change made there.
+  # The nordvpn command, app and tray icon all talk to NordVPN's daemon. Its
+  # live updates show every change made there, whichever of them was used.
   feedCommand = [
     (lib.getExe pkgs.grpcurl)
     "-plaintext"
@@ -46,11 +46,6 @@ let
       ${lib.optionalString cfg.dedicatedIp "--dedicated"} \
       ${lib.optionalString cfg.connectByDefault "--start-enabled"} \
       ${lib.concatMapStringsSep " " (arg: "--feed=${lib.escapeShellArg arg}") feedCommand} "$@"
-  '';
-  # Typed connect and disconnect commands must change the service's intent, or
-  # it would undo them. Everything else goes to NordVPN's own command.
-  nordvpnCommand = pkgs.writeShellScriptBin "nordvpn" ''
-    exec ${lib.getExe' intentTool "phenix-vpn"} nordvpn "$@"
   '';
 in
 {
@@ -88,7 +83,6 @@ in
     ];
 
     environment.systemPackages = [
-      (lib.hiPrio nordvpnCommand)
       nordvpnPackage
       intentTool
     ];
