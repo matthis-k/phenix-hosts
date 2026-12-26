@@ -172,6 +172,23 @@ class ReconcileTests(unittest.TestCase):
             self.worker.tick()
         self.assertEqual(self.fake.calls, [])
 
+    def test_pause_is_left_alone_until_the_user_connects_or_disconnects(self):
+        self.fake.ready = True
+        self.worker.tick()
+        self.worker.tick()
+        connect = ["connect", "--group", "Dedicated_IP"]
+        self.fake.state = "paused"
+        self.worker.tick()
+        self.assertEqual(self.snapshot()["phase"], "paused")
+        self.assertEqual(self.fake.calls, [connect])
+        self.store.set(True)
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [connect, connect])
+        self.fake.state = "paused"
+        self.store.set(False)
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [connect, connect, ["disconnect"]])
+
     def test_destination_change_on_existing_tunnel(self):
         self.fake.ready = True
         self.worker.tick()
@@ -395,14 +412,14 @@ class VendorCommandTests(unittest.TestCase):
             (["c"], True, "Germany/Berlin"),
             (["c", "united", "states", "new", "york"], True, "united states new york"),
             (["c", "--group", "Dedicated_IP"], True, "Dedicated_IP"),
-            (["c", "-g", "P2P"], True, "P2P"),
+            (["c", "-g", "Double_VPN"], True, "Double_VPN"),
         ]:
             self.run_command(*words)
             intent = self.store.get()
             self.assertEqual((intent.enabled, intent.target), (enabled, target), words)
 
     def test_completion_help_and_other_commands_reach_nordvpn_unchanged(self):
-        for words in (["connect", "--generate-bash-completion"], ["d", "--help"], ["status"], []):
+        for words in (["connect", "--generate-bash-completion"], ["d", "--help"], ["pause", "5m"], ["status"], []):
             with patch.object(vpn.os, "execv", side_effect=SystemExit) as execv:
                 with self.assertRaises(SystemExit):
                     self.run_command(*words)
@@ -410,11 +427,10 @@ class VendorCommandTests(unittest.TestCase):
         self.assertEqual(self.store.get().revision, "initial")
 
     def test_rejected_commands_leave_the_intent_alone(self):
-        self.assertEqual(self.run_command("pause", "5m")[0], 1)
         self.assertEqual(self.run_command("d", "now")[0], 2)
         with patch.object(vpn.os, "geteuid", return_value=os.geteuid() + 1):
             self.assertEqual(self.run_command("d")[0], 1)
-        for words in (["c", "--unknown"], ["c", "-g", "P2P", "Germany"]):
+        for words in (["c", "--unknown"], ["c", "-g", "Double_VPN", "Germany"]):
             with patch.object(sys, "stderr"), self.assertRaises(SystemExit):
                 self.run_command(*words)
         self.assertEqual(self.store.get().revision, "initial")
