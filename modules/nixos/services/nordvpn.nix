@@ -27,12 +27,25 @@ let
     };
 
   nordvpn = lib.getExe' nordvpnPackage "nordvpn";
+  # The nordvpn command, app and tray icon all talk to NordVPN's daemon. Its
+  # live updates show every change made there, whichever of them was used.
+  feedCommand = [
+    (lib.getExe pkgs.grpcurl)
+    "-plaintext"
+    "-import-path"
+    "${pkgs.nordvpn.cli.src}/protobuf/daemon"
+    "-proto"
+    "service.proto"
+    "unix:///run/nordvpn/nordvpnd.sock"
+    "pb.Daemon/SubscribeToStateChanges"
+  ];
   intentTool = pkgs.writeShellScriptBin "phenix-vpn" ''
     exec ${lib.getExe pkgs.python3} ${./nordvpn-reconcile.py} \
       --state-dir /run/phenix-nordvpn --token-file ${lib.escapeShellArg tokenPath} \
       --nordvpn ${nordvpn} --nmcli ${lib.getExe' pkgs.networkmanager "nmcli"} \
       ${lib.optionalString cfg.dedicatedIp "--dedicated"} \
-      ${lib.optionalString cfg.connectByDefault "--start-enabled"} "$@"
+      ${lib.optionalString cfg.connectByDefault "--start-enabled"} \
+      ${lib.concatMapStringsSep " " (arg: "--feed=${lib.escapeShellArg arg}") feedCommand} "$@"
   '';
 in
 {

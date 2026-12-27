@@ -1,5 +1,6 @@
 """One owner for manual and automatic NordVPN connection intent."""
 import argparse
+import codecs
 from dataclasses import asdict, dataclass
 import math
 import signal
@@ -19,6 +20,14 @@ RECHECK_SECONDS = 5
 # Leave room for both CLI timeouts before the 35s stale-worker deadline.
 IDLE_SECONDS = 22
 STALE_SECONDS = 35
+# How long an unexplained change in NordVPN may wait for its live update.
+EXPLAIN_SECONDS = 3
+# A person's connect that has not finished by then no longer holds us back.
+ATTEMPT_SECONDS = 60
+# NordVPN disconnects before it ends a login, so check the login a bit later.
+CONFIRM_OFF_SECONDS = 1.5
+# How long updates about our own command may trail it.
+TRAILING_SECONDS = 10
 RETRY_MIN = 5
 RETRY_MAX = 60
 
@@ -121,6 +130,17 @@ class Store:
             atomic_json(self.path / "intent.json", asdict(intent))
             return intent
 
+    def adopt(self, enabled, target=None):
+        """Record a change that a person already made in NordVPN itself."""
+        with (self.path / "intent.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            target = target if target is not None else self.get().target
+            intent = Intent(enabled, target, uuid.uuid4().hex)
+            if enabled:
+                self.mark_applied(intent, connect_args(target, self.dedicated))
+            atomic_json(self.path / "intent.json", asdict(intent))
+            return intent
+
     def applied(self):
         return read_json(self.path / "applied.json")
 
@@ -196,10 +216,146 @@ def failure_kind(output):
     return "connect"
 
 
+GROUPS = {"DEDICATED_IP": "Dedicated_IP", "DOUBLE_VPN": "Double_VPN",
+          "ONION_OVER_VPN": "Onion_Over_VPN", "OVPN_OBFUSCATED": "Obfuscated_Servers"}
+
+
+def requested_place(status):
+    """What a connection was asked for, not the server NordVPN picked for it."""
+    asked = status.get("parameters") or {}
+    group = asked.get("group", "UNDEFINED")
+    return tuple(asked.get(key, "") for key in ("serverName", "country", "city")) + (
+        "" if group == "UNDEFINED" else group,)
+
+
+def place_target(place):
+    """The destination for a requested place, None if it cannot be expressed."""
+    server, country, city, group = place
+    if group == "DEDICATED_IP":
+        return GROUPS[group]
+    if server or country:
+        target = server or "/".join(part.replace(" ", "_") for part in (country, city) if part)
+    else:
+        target = GROUPS.get(group) if group else "fastest"
+    return target if valid_destination(target) else None
+
+
+class UserChanges:
+    """Tells a person's changes in NordVPN from everything else.
+
+    It makes no difference whether they used the `nordvpn` command, the app or
+    the tray icon: all of them reach NordVPN's daemon the same way.
+
+    NordVPN's `byUser` field is always true, so this relies on how its updates
+    differ (seen in 6.1.1, OpenVPN). A command to connect starts with a
+    CONNECTING update without server details. A commanded disconnect ends with
+    a DISCONNECTED update without them, while a lost connection keeps them or
+    goes back to CONNECTING. Our own commands look the same as a person's, so
+    `expect` announces them. Anything unclear is not reported.
+    """
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.started = False
+        self.up = False
+        self.place = None
+        self.attempt_since = None
+        self.expected = None
+        self.expected_until = 0
+
+    def expect(self, action):
+        self.expected = action
+        self.expected_until = math.inf
+
+    def finished(self):
+        self.expected_until = self.clock() + TRAILING_SECONDS
+
+    def ours(self, *actions):
+        return self.expected in actions and self.clock() < self.expected_until
+
+    def attempting(self):
+        return (self.attempt_since is not None and not self.ours("connect")
+                and self.clock() - self.attempt_since < ATTEMPT_SECONDS)
+
+    def observe(self, status):
+        """Return "off", a requested place, or None if no person changed anything."""
+        state = status.get("state")
+        details = any(status.get(key) for key in ("hostname", "name", "country", "city"))
+        # The first update describes the present, not a change.
+        first, self.started = not self.started, True
+        if state == "CONNECTING" and not details and not first:
+            self.attempt_since = self.clock()
+        elif state == "PAUSED":
+            self.up, self.attempt_since = True, None
+        elif state == "CONNECTED":
+            commanded, self.attempt_since = self.attempt_since is not None, None
+            previous, self.place = self.place, requested_place(status)
+            was_up, self.up = self.up, True
+            if self.ours("connect"):
+                self.expected = None
+            elif (commanded and (status.get("parameters") or {}).get("source") == "MANUAL"
+                    and not (was_up and previous == self.place)):
+                return self.place
+        elif state == "DISCONNECTED" and not details:
+            attempted, self.attempt_since = self.attempt_since is not None, None
+            was_up, self.up = self.up, False
+            if self.ours("connect", "disconnect"):
+                self.expected = None
+            elif was_up and not attempted:
+                return "off"
+        return None
+
+
+class Feed:
+    """NordVPN's live status updates, read without blocking."""
+
+    def __init__(self, process):
+        self.process = process
+        self.pending = ""
+        self.decoder = json.JSONDecoder()
+        self.text = codecs.getincrementaldecoder("utf-8")("replace")
+        os.set_blocking(process.stdout.fileno(), False)
+
+    def read(self):
+        """Return new status updates, or None once the feed has ended."""
+        ended = False
+        while True:
+            try:
+                chunk = os.read(self.process.stdout.fileno(), 65536)
+            except BlockingIOError:
+                break
+            if not chunk:
+                ended = True
+                break
+            self.pending += self.text.decode(chunk)
+        updates = []
+        while self.pending.strip():
+            self.pending = self.pending.lstrip()
+            try:
+                message, end = self.decoder.raw_decode(self.pending)
+            except ValueError:
+                break
+            self.pending = self.pending[end:]
+            if isinstance(message, dict) and isinstance(message.get("connectionStatus"), dict):
+                updates.append(message["connectionStatus"])
+        # Updates right before the end can come from NordVPN shutting down.
+        return None if ended else updates
+
+    def close(self):
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
+
+
 class Commands:
-    def __init__(self, nordvpn, nmcli):
+    def __init__(self, nordvpn, nmcli, feed_command=()):
         self.nordvpn = nordvpn
         self.nmcli = nmcli
+        self.feed_command = feed_command
         self.env = {**os.environ, "LC_ALL": "C"}
         self.details = ""
 
@@ -275,6 +431,10 @@ class Commands:
             return "done"
         return failure_kind(output)
 
+    def feed(self):
+        return Feed(subprocess.Popen(self.feed_command, env=self.env, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL)) if self.feed_command else None
+
     def monitor(self):
         return subprocess.Popen([self.nmcli, "monitor"], env=self.env, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL)
@@ -295,6 +455,65 @@ class Reconciler:
         self.blocked_auth = False
         self.last_issue = ""
         self.unready_since = None
+        self.feed = None
+        self.changes = None
+        self.unexplained_since = None
+        self.off_since = None
+
+    def follow(self, feed):
+        """Take over a new live feed, or None when there is none."""
+        self.feed = feed
+        self.changes = UserChanges(self.clock) if feed else None
+        self.unexplained_since = None
+        self.off_since = None
+
+    def adopt_changes(self):
+        """Make changes a person made in NordVPN itself the wanted state."""
+        updates = self.feed.read() if self.feed else []
+        if updates is None:
+            self.feed.close()
+            self.follow(None)
+            self.report("NordVPN's live updates stopped. Until they return, VPN changes made in NordVPN are undone.")
+            return
+        change = None
+        for update in updates:
+            change = self.changes.observe(update) or change
+        intent = self.store.get()
+        if self.revision is not None and intent.revision != self.revision:
+            # A newer request through Phenix wins over what happened before it.
+            self.off_since = None
+            return
+        if change == "off":
+            self.off_since = self.clock()
+        elif change is not None:
+            self.off_since = None
+            target = place_target(change)
+            if target is None:
+                self.report("VPN was connected in NordVPN to a place that cannot be remembered.")
+            self.store.adopt(True, target)
+            self.report("VPN was connected in NordVPN; keeping it on.")
+        if self.off_since is not None and self.clock() - self.off_since >= CONFIRM_OFF_SECONDS:
+            self.off_since = None
+            if intent.enabled and self.commands.account() != "auth":
+                self.store.adopt(False)
+                self.report("VPN was disconnected in NordVPN; staying off.")
+
+    def unexplained(self, status, intent):
+        """Whether NordVPN's state may be a person's change whose update is still due."""
+        if not self.feed:
+            return False
+        if self.off_since is not None or not intent.enabled and self.changes.attempting():
+            return True
+        surprising = (
+            status == "disconnected" and self.changes.up if intent.enabled
+            else status in {"connected", "connecting"} and not self.changes.up
+            and not self.changes.ours("connect", "disconnect"))
+        if not surprising:
+            self.unexplained_since = None
+            return False
+        if self.unexplained_since is None:
+            self.unexplained_since = self.clock()
+        return self.clock() - self.unexplained_since < EXPLAIN_SECONDS
 
     def report(self, message):
         if message != self.last_message:
@@ -306,6 +525,9 @@ class Reconciler:
         self.delay = RETRY_MIN
 
     def tick(self):
+        # Read NordVPN's state before its updates, so they can explain it.
+        status = self.commands.status()
+        self.adopt_changes()
         intent = self.store.get()
         if intent.revision != self.revision:
             self.reset_retry()
@@ -317,11 +539,14 @@ class Reconciler:
             self.store.publish(intent, phase, seconds, issue, details)
             return IDLE_SECONDS if phase in {"connected", "off", "waiting"} else RECHECK_SECONDS
 
-        status = self.commands.status()
         if status in {"connected", "disconnected", "connecting", "disconnecting", "paused"}:
             self.unready_since = None
         elif self.unready_since is None:
             self.unready_since = self.clock()
+        if self.unexplained(status, intent):
+            if status == "connecting":
+                publish("connecting")
+            return 0.5
         if not intent.enabled:
             if status == "disconnected":
                 return publish("off")
@@ -367,7 +592,11 @@ class Reconciler:
         if self.store.get() != intent:
             return
         publish("connecting" if intent.enabled else "disconnecting")
+        if self.changes:
+            self.changes.expect(action[0])
         result = self.commands.apply(action, lambda: self.store.get() == intent)
+        if self.changes:
+            self.changes.finished()
         if self.store.get() != intent or result == "canceled":
             self.reset_retry()
             return
@@ -437,6 +666,7 @@ def watch_intent(path):
 
 def supervise(reconciler, commands):
     monitor = None
+    feed_retry = 0
     events = watch_intent(reconciler.store.path)
 
     def changed():
@@ -451,6 +681,12 @@ def supervise(reconciler, commands):
                     monitor = commands.monitor()
                 except OSError:
                     pass
+            if reconciler.feed is None and time.monotonic() >= feed_retry:
+                feed_retry = time.monotonic() + RECHECK_SECONDS
+                try:
+                    reconciler.follow(commands.feed())
+                except OSError:
+                    pass
             interval = RECHECK_SECONDS
             try:
                 interval = reconciler.tick() or RECHECK_SECONDS
@@ -458,16 +694,19 @@ def supervise(reconciler, commands):
                 # Do not silently restore the default on a corrupt intent.
                 reconciler.report("Cannot read or persist VPN intent; no default applied.")
             if monitor is None or events is None:
-                interval = RECHECK_SECONDS
+                interval = min(interval, RECHECK_SECONDS)
             deadline = time.monotonic() + interval
             readers = [monitor.stdout] if monitor is not None else []
             if events is not None:
                 readers.append(events)
+            feed = reconciler.feed
+            if feed is not None:
+                readers.append(feed.process.stdout)
             while (remaining := deadline - time.monotonic()) > 0:
                 ready = select.select(readers, [], [], remaining if events is not None else min(1, remaining))[0]
                 if events in ready:
                     os.read(events, 65536)
-                if changed():
+                if changed() or (feed is not None and feed.process.stdout in ready):
                     break
                 if monitor is None or monitor.stdout not in ready:
                     continue
@@ -478,9 +717,11 @@ def supervise(reconciler, commands):
                 else:
                     time.sleep(0.25)
                     break
-                readers = [events] if events is not None else []
+                readers = [reader for reader in readers if not getattr(reader, "closed", False)]
                 deadline = min(deadline, time.monotonic() + RECHECK_SECONDS)
     finally:
+        if reconciler.feed is not None:
+            reconciler.feed.close()
         if events is not None:
             os.close(events)
         if monitor is not None:
@@ -497,6 +738,8 @@ def main():
     parser.add_argument("--dedicated", action="store_true")
     parser.add_argument("--start-enabled", action="store_true")
     parser.add_argument("--token-file", type=Path)
+    parser.add_argument("--feed", action="append", default=[], metavar="ARG",
+                        help="command that prints NordVPN's live updates, one argument each")
     parser.add_argument("command", choices=["connect", "disconnect", "intent", "prepare-account", "run"])
     parser.add_argument("target", nargs="?")
     args = parser.parse_args()
@@ -510,7 +753,7 @@ def main():
             # Protect against accidentally starting a second owner by hand.
             with (args.state_dir / "supervisor.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                commands = Commands(args.nordvpn, args.nmcli)
+                commands = Commands(args.nordvpn, args.nmcli, args.feed)
                 supervise(Reconciler(store, commands, args.dedicated), commands)
         else:
             intent = (store.get() if args.command == "intent"
