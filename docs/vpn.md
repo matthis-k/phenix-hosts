@@ -9,6 +9,48 @@ service holds the **wanted state**: on or off, and where to.
   was wanted.
 - After a restart of the machine, the wanted state is `phenix.nordvpn.connectByDefault`.
 
+## The model
+
+There are two dimensions. **Wanted** is what people ask for, and **Is** is what
+NordVPN does.
+
+![Wanted off and on across, and what NordVPN does down](vpn-states.svg)
+
+- Explicit actions change Wanted. Only a pause changes Is alone.
+- The environment changes Is, never Wanted.
+- The service moves Is towards Wanted. Every event only makes it compare the two
+  again, so a lost or repeated event does no harm.
+
+These are the only commands it sends to NordVPN after its setup:
+
+| When | Command |
+|---|---|
+| Set on while disconnected or paused | `connect <place>` |
+| Set on with a new place while connected | `connect <new place>`, without disconnecting first |
+| The cause of a block is solved, or the retry timer is over | `connect <place>` |
+| The connection dropped, and NordVPN is not reconnecting | `connect <place>` |
+| Set off while connected or paused | `disconnect` |
+| Set off while connecting | Cancel its own connect, or `disconnect` |
+| NordVPN connects without being asked while Wanted is off | `disconnect` |
+| A connect hangs for 2 minutes | Cancel it, then the retry timer |
+| NordVPN is connecting on a network with a login page | `disconnect` until the login |
+| NordVPN is still reconnecting 15 seconds after joining another network | `disconnect`, then check the network |
+
+A change made in NordVPN itself needs no command. The service only takes it over
+as the new Wanted.
+
+## Networks with a login page
+
+NordVPN's firewall can block the login page while it reconnects, and also hide it
+from NetworkManager. So the service holds the VPN: it disconnects NordVPN, keeps
+Wanted on, and connects as soon as NetworkManager reports internet. The desktop
+shows a notification that opens the login page. Traffic is not protected until
+the VPN is back.
+
+If NetworkManager only reports missing internet, the service gives NordVPN 15
+seconds to reconnect first. It does this once each time a network is joined.
+`nordvpn pause` would not do for this, because it ends after a fixed time.
+
 ## What happens when
 
 | Event | Wanted on | Wanted off |
