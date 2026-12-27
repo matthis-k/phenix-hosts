@@ -29,6 +29,7 @@ class Fake:
         self.auth_state = "ready"
         self.network = "offline"
         self.checks = 0
+        self.on_check = None
         self.joined = frozenset({"home"})
 
     def status(self):
@@ -40,8 +41,10 @@ class Fake:
     def networks(self):
         return self.joined
 
-    def check_network(self):
+    def check_network(self, current=None):
         self.checks += 1
+        if self.on_check:
+            self.on_check()
         return self.network_state()
 
     def account(self):
@@ -266,12 +269,12 @@ class ReconcileTests(unittest.TestCase):
         self.time = 60
         self.worker.tick()
         self.fake.state = "disconnected"
-        self.fake.check_network = lambda: "online"
+        self.fake.check_network = lambda current=None: "online"
         self.worker.tick()
         self.assertEqual(len(self.fake.calls), 3)
 
-    def restore_on(self, network, joined="hotel"):
-        """Connect at home, then let NordVPN reconnect on another network."""
+    def join(self, network, joined="hotel"):
+        """Connect at home, then go to another network. NordVPN has not noticed yet."""
         self.fake.ready = True
         self.worker.tick()
         self.worker.tick()
@@ -279,9 +282,58 @@ class ReconcileTests(unittest.TestCase):
         self.fake.calls.clear()
         self.fake.ready, self.fake.network = False, network
         self.fake.joined = frozenset({joined})
-        # NordVPN needs a moment to notice the change.
-        self.worker.tick()
+
+    def restore_on(self, network, joined="hotel"):
+        """The same, but NordVPN reconnects at once."""
+        self.join(network, joined)
         self.fake.state = "connecting"
+
+    def test_dead_tunnel_after_a_network_change_is_replaced(self):
+        self.join("limited")
+        self.assertEqual(self.worker.tick(), vpn.MOVED_SECONDS)
+        self.assertEqual(json.loads((self.path / "status.json").read_text())["phase"], "connecting")
+        self.assertEqual(self.fake.calls, [])
+        self.time += vpn.MOVED_SECONDS
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [["disconnect"]])
+        self.assertTrue(self.store.get().enabled)
+        self.fake.ready = True
+        self.worker.tick()
+        self.assertEqual(self.fake.calls[1:], [["connect", "--group", "Dedicated_IP"]])
+
+    def test_tunnel_that_survives_a_network_change_stays(self):
+        self.join("limited")
+        self.worker.tick()
+        self.time += 5
+        self.fake.on_check = lambda: setattr(self.fake, "ready", True)
+        for _ in range(3):
+            self.worker.tick()
+            self.time += 60
+        self.assertEqual(self.fake.calls, [])
+        # Once it has proven itself, no further checks are needed.
+        self.assertEqual(self.fake.checks, 2)
+
+    def test_connected_vpn_behind_a_login_page_is_held_at_once(self):
+        self.join("portal")
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [["disconnect"]])
+
+    def test_turned_off_while_the_tunnel_is_checked(self):
+        self.join("limited")
+        self.time += 100
+        self.fake.on_check = lambda: self.store.set(False)
+        self.assertEqual(self.worker.tick(), 0)
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [["disconnect"]])
+        self.assertFalse(self.store.get().enabled)
+
+    def test_leaving_the_new_network_sends_nothing(self):
+        self.join("limited")
+        self.worker.tick()
+        self.fake.network, self.fake.joined = "offline", None
+        self.time += 100
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [])
 
     def test_login_page_appears_when_nordvpn_cannot_reconnect_on_a_new_network(self):
         self.restore_on("limited")
@@ -641,6 +693,30 @@ class UserChangeTests(unittest.TestCase):
         self.assertEqual(self.fake.state, "connected")
         self.fake.calls.clear()
 
+    def test_replacing_a_dead_tunnel_is_not_a_users_disconnect(self):
+        self.connect()
+        self.fake.ready, self.fake.network = False, "limited"
+        self.fake.joined = frozenset({"hotel"})
+        self.run_for(20)
+        self.assertEqual(self.fake.calls, [["disconnect"]])
+        self.assertTrue(self.store.get().enabled)
+
+    def test_own_cancelled_connect_is_forgotten_at_once(self):
+        def cancelled(args, current=None):
+            self.fake.calls.append(args)
+            if args[0] == "connect":
+                self.store.set(False)
+                self.vendor("connecting", update("CONNECTING", False))
+                return "canceled"
+            # NordVPN does not always report the end of a cancelled connect.
+            self.vendor("disconnected")
+            return "done"
+        self.fake.apply = cancelled
+        self.run_for(2)
+        self.assertEqual([call[0] for call in self.fake.calls], ["connect", "disconnect"])
+        status = json.loads((self.store.path / "status.json").read_text())
+        self.assertEqual(status["phase"], "off")
+
     def test_holding_for_a_login_is_not_a_users_disconnect(self):
         self.connect()
         self.fake.ready, self.fake.network = False, "portal"
@@ -791,6 +867,15 @@ class ProcessTests(unittest.TestCase):
             commands = vpn.Commands(str(script), "unused")
             start = time.monotonic()
             self.assertEqual(commands.apply(["connect", "Germany"], lambda: False), "canceled")
+            self.assertLess(time.monotonic() - start, 2)
+
+    def test_new_intent_interrupts_a_slow_network_check(self):
+        with tempfile.TemporaryDirectory() as path:
+            nmcli = Path(path) / "nmcli"
+            nmcli.write_text('#!/bin/sh\n[ "$1" = networking ] && exec sleep 20\necho connected:limited\n')
+            nmcli.chmod(0o700)
+            start = time.monotonic()
+            self.assertEqual(vpn.Commands("unused", str(nmcli)).check_network(lambda: False), "limited")
             self.assertLess(time.monotonic() - start, 2)
 
     def test_hung_connect_is_cancelled(self):
