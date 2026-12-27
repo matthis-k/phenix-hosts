@@ -819,11 +819,11 @@
         "zen-flake": "zen-flake"
       },
       "locked": {
-        "lastModified": 1798389190,
-        "narHash": "sha256-xPBriOhY7XuoJzn7u2A5j6CBot9XKMJS0evS4FVMEQ4=",
+        "lastModified": 1798407723,
+        "narHash": "sha256-/BTMKc9d4nAATu8FEuRDtpq5lNbktdL6Cy7917yOUmw=",
         "owner": "matthis-k",
         "repo": "phenix",
-        "rev": "e1d9e7435a267920cddca0e503a439b21a76437c",
+        "rev": "5bf16a2b0b35078da3c478308840a7871feae92e",
         "type": "github"
       },
       "original": {
