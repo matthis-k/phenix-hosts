@@ -34,22 +34,28 @@ These are the only commands it sends to NordVPN after its setup:
 | NordVPN connects without being asked while Wanted is off | `disconnect` |
 | A connect hangs for 2 minutes | Cancel it, then the retry timer |
 | NordVPN is connecting on a network with a login page | `disconnect` until the login |
-| NordVPN is still reconnecting 15 seconds after joining another network | `disconnect`, then check the network |
+| The VPN does not work 15 seconds after joining another network | `disconnect`, then check the network |
 
 A change made in NordVPN itself needs no command. The service only takes it over
 as the new Wanted.
 
 ## Networks with a login page
 
-NordVPN's firewall can block the login page while it reconnects, and also hide it
-from NetworkManager. So the service holds the VPN: it disconnects NordVPN, keeps
+A VPN that is on or reconnecting can keep the login page out of reach, and also
+hide it from NetworkManager. So the service holds the VPN: it disconnects NordVPN, keeps
 Wanted on, and connects as soon as NetworkManager reports internet. The desktop
 shows a notification that opens the login page. Traffic is not protected until
 the VPN is back.
 
-If NetworkManager only reports missing internet, the service gives NordVPN 15
-seconds to reconnect first. It does this once each time a network is joined.
 `nordvpn pause` would not do for this, because it ends after a fixed time.
+
+## Changing the network
+
+NordVPN can say "connected" for minutes after a network change although nothing
+gets through. So each time a network is joined with the VPN on, the service lets
+NetworkManager check the internet through the VPN. If that fails for 15 seconds,
+or NordVPN is still reconnecting by then, it disconnects NordVPN, checks the
+network, and connects again. It does this once per joined network.
 
 ## What happens when
 
@@ -61,6 +67,7 @@ seconds to reconnect first. It does this once each time a network is joined.
 | Someone pauses in NordVPN | Leave it. NordVPN reconnects at the end of the pause | – |
 | Connecting in NordVPN fails or is cancelled | Stays on, so the previous place returns | Stays off |
 | Network lost | Wait for a network | – |
+| Another network, or the same one again | Check that the VPN still works, otherwise reconnect | – |
 | Network without internet, or with a login page | Wait until there is internet | – |
 | Internet is back | Connect at once | – |
 | VPN drops | Reconnect at once. If it had lasted less than 10 seconds, retry timer | – |
@@ -86,5 +93,6 @@ up to 320 seconds. A connect may take as long as NordVPN needs. After 2 minutes,
 the service treats it as hung.
 
 NetworkManager finds out about the internet by asking a GNOME server, set in
-`modules/nixos/networking.nix`. While the VPN is up, its firewall is expected to
-block these requests, so the service ignores a "limited" result until the VPN is down.
+`modules/nixos/networking.nix`. The check also works through the VPN. While the VPN
+is up on the network it started on, the service leaves a "limited" result to
+NordVPN, because the network itself may have lost its internet.

@@ -28,8 +28,8 @@ EXPLAIN_SECONDS = 3
 CONFIRM_OFF_SECONDS = 1.5
 # How long updates about our own command may trail it.
 TRAILING_SECONDS = 10
-# How long NordVPN may try to restore a connection after the network changed. Its
-# firewall can hide a login page meanwhile, so it could go on forever.
+# How long the VPN may take to work again after the network changed. NordVPN can
+# try forever behind a login page, or take minutes to notice a dead tunnel.
 MOVED_SECONDS = 15
 # Pauses between attempts, for problems whose end nothing announces.
 RETRY_MIN = 10
@@ -309,7 +309,8 @@ class UserChanges:
         # The first update describes the present, not a change.
         first, self.started = not self.started, True
         if state == "CONNECTING" and not details and not first:
-            self.attempt_since = self.clock()
+            if not self.ours("connect"):
+                self.attempt_since = self.clock()
         elif state == "PAUSED":
             self.up, self.attempt_since = True, None
         elif state == "CONNECTED":
@@ -438,9 +439,23 @@ class Commands:
         return frozenset(row[0] for row in rows if len(row) == 3
                          and row[1] in NETWORK_TYPES and row[2] == "activated") or None
 
-    def check_network(self):
-        """Let NetworkManager test the internet connection now."""
-        self.run([self.nmcli, "networking", "connectivity", "check"], 30)
+    def check_network(self, current=lambda: True):
+        """Let NetworkManager test the internet connection now.
+
+        Without internet this takes a while, so stop once `current` is false.
+        """
+        try:
+            process = subprocess.Popen([self.nmcli, "networking", "connectivity", "check"], env=self.env,
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            return self.network_state()
+        deadline = time.monotonic() + 30
+        with process:
+            while process.poll() is None:
+                if not current() or time.monotonic() >= deadline:
+                    process.kill()
+                    break
+                time.sleep(0.1)
         return self.network_state()
 
     def account(self):
@@ -511,8 +526,8 @@ class Reconciler:
         self.last_issue = ""
         self.unready_since = None
         self.last_status = None
-        # The networks on which the VPN was established, and those on which
-        # NordVPN tries to restore it, with the time it started there.
+        # The networks on which the VPN was established, and other ones on which
+        # it still has to prove itself, with the time it started there.
         self.vpn_networks = None
         self.restoring = None
         self.feed = None
@@ -570,7 +585,7 @@ class Reconciler:
             return 0
         if self.off_since is not None:
             return max(0.05, self.off_since + CONFIRM_OFF_SECONDS - self.clock())
-        if not intent.enabled and (seconds := self.changes.attempting()):
+        if not intent.enabled and status != "disconnected" and (seconds := self.changes.attempting()):
             return seconds
         surprising = (
             status == "disconnected" and self.changes.up if intent.enabled
@@ -593,12 +608,12 @@ class Reconciler:
         network = self.commands.network_state()
         if network in {"limited", "portal"}:
             if status in {"connected", "connecting", "disconnecting"}:
-                # NordVPN's firewall blocks NetworkManager's check, so its
-                # result says nothing while the VPN is up.
+                # This can be the VPN's own problem, so do not wait for the
+                # network. After a network change, the VPN is checked.
                 return "online"
             if not self.internet.remaining():
                 # The result can be old, for example from before the VPN dropped.
-                network = self.commands.check_network()
+                network = self.commands.check_network(lambda: self.store.get().revision == self.revision)
                 if network in {"limited", "portal"}:
                     self.internet.failed()
         if network not in {"limited", "portal"}:
@@ -606,11 +621,11 @@ class Reconciler:
         return network
 
     def observe_networks(self, status):
-        """Notice when NordVPN tries to restore a connection on a new network."""
+        """Notice when a connection has to survive a change of the network."""
         if status == "connected" and self.last_status != "connected":
             self.vpn_networks = self.commands.networks()
         self.last_status = status
-        if status != "connecting" or self.vpn_networks is None:
+        if status not in {"connecting", "connected"} or self.vpn_networks is None:
             self.restoring = None
             return
         networks = self.commands.networks()
@@ -637,6 +652,28 @@ class Reconciler:
         if remaining := max(0, self.restoring[1] + MOVED_SECONDS - self.clock()):
             return remaining
         return self.hold(intent, "NordVPN could not reconnect on the new network. Checking the network without it.")
+
+    def check_tunnel(self, intent):
+        """Find out if the VPN still works on another network than its first.
+
+        NordVPN can say "connected" for minutes although nothing gets through.
+        Return None if it works, or after how many seconds to look again.
+        """
+        network = self.commands.network_state()
+        if network != "portal":
+            network = self.commands.check_network(lambda: self.store.get() == intent)
+        if self.store.get() != intent:
+            return 0
+        networks, since = self.restoring
+        if network == "online":
+            self.vpn_networks, self.restoring = networks, None
+            return None
+        self.store.publish(intent, "connecting")
+        if network not in {"limited", "portal"}:
+            return SAFETY_SECONDS
+        if network == "limited" and (remaining := max(0, since + MOVED_SECONDS - self.clock())):
+            return remaining
+        return self.hold(intent, "The VPN stopped working after a network change. Connecting it again.")
 
     def hold(self, intent, message):
         """Disconnect without changing the wanted state, so the network can be checked."""
@@ -721,6 +758,8 @@ class Reconciler:
                 if self.connected_since is None:
                     self.connected_since = self.clock()
                 self.blocked_auth = False
+                if self.restoring is not None and (seconds := self.check_tunnel(intent)) is not None:
+                    return seconds
                 return publish("connected")
             if status == "disconnecting":
                 return publish("disconnecting")
