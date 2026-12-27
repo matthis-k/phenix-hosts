@@ -206,6 +206,8 @@ in
             RuntimeDirectoryPreserve = "yes";
             Restart = "on-failure";
             RestartSec = 15;
+            # The published status stays valid until it is replaced.
+            ExecStopPost = "${lib.getExe' intentTool "phenix-vpn"} stopped";
           };
 
           script = ''

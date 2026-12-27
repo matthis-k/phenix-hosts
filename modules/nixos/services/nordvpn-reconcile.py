@@ -16,20 +16,21 @@ import time
 import uuid
 
 TARGET = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,80}\Z")
-RECHECK_SECONDS = 5
-# Leave room for both CLI timeouts before the 35s stale-worker deadline.
-IDLE_SECONDS = 22
-STALE_SECONDS = 35
+# Events start every check. This one only covers an event that got lost.
+SAFETY_SECONDS = 300
+# NordVPN ends a failing connect itself. This only catches a hung command.
+HANG_SECONDS = 120
+# How long NordVPN may take to answer after a start before that is a problem.
+STARTING_SECONDS = 15
 # How long an unexplained change in NordVPN may wait for its live update.
 EXPLAIN_SECONDS = 3
-# A person's connect that has not finished by then no longer holds us back.
-ATTEMPT_SECONDS = 60
 # NordVPN disconnects before it ends a login, so check the login a bit later.
 CONFIRM_OFF_SECONDS = 1.5
 # How long updates about our own command may trail it.
 TRAILING_SECONDS = 10
-RETRY_MIN = 5
-RETRY_MAX = 60
+# Pauses between attempts, for problems whose end nothing announces.
+RETRY_MIN = 10
+RETRY_MAX = 320
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,25 @@ class Intent:
     enabled: bool
     target: str
     revision: str
+
+
+class Backoff:
+    """Pauses that double from RETRY_MIN to RETRY_MAX, counted from a failure's end."""
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.reset()
+
+    def reset(self):
+        self.deadline = 0
+        self.delay = RETRY_MIN
+
+    def failed(self):
+        self.deadline = self.clock() + self.delay
+        self.delay = min(RETRY_MAX, self.delay * 2)
+
+    def remaining(self):
+        return max(0, self.deadline - self.clock())
 
 
 def valid_target(target):
@@ -155,25 +175,23 @@ class Store:
             "resolvedTarget": resolved_target(intent.target, self.dedicated),
             "details": details, "retrySeconds": max(0, math.ceil(seconds)),
         }
-        # Coalesce duplicate link events, but keep a heartbeat for stale-worker detection.
-        if self.last_snapshot and self.last_snapshot[0] == data and now - self.last_snapshot[1] < RECHECK_SECONDS:
+        if self.last_snapshot == data:
             return
         atomic_json(self.path / "status.json", {
             **data, "at": now, "retryAt": now + seconds, "publishedMs": round(time.time() * 1000),
+            # Stays true until the next one, so readers must not let it expire.
+            # systemd publishes the end of the service, even after a crash.
+            "untilChange": True,
         }, durable=False)
-        self.last_snapshot = (data, now)
+        self.last_snapshot = data
 
     def view(self, intent):
         snapshot = read_json(self.path / "status.json") or {}
         match = snapshot.get("revision") == intent.revision
         phase = snapshot.get("phase", "working") if match else "working"
-        age = time.monotonic() - snapshot.get("at", 0)
-        # A stopped/crashed worker doesn't leave a permanent spinner or countdown.
-        if (match or snapshot) and age > STALE_SECONDS:
-            phase = "unavailable"
         return {
             **asdict(intent), "phase": phase,
-            "issue": snapshot.get("issue", "") if match and phase != "unavailable" else "",
+            "issue": snapshot.get("issue", "") if match else "",
             "retrySeconds": max(0, math.ceil(snapshot.get("retryAt", 0) - time.monotonic()))
                             if phase == "retrying" else 0,
             "resolvedTarget": resolved_target(intent.target, self.dedicated),
@@ -274,8 +292,10 @@ class UserChanges:
         return self.expected in actions and self.clock() < self.expected_until
 
     def attempting(self):
-        return (self.attempt_since is not None and not self.ours("connect")
-                and self.clock() - self.attempt_since < ATTEMPT_SECONDS)
+        """Seconds that a person's own connect may still need."""
+        if self.attempt_since is None or self.ours("connect"):
+            return 0
+        return max(0, self.attempt_since + HANG_SECONDS - self.clock())
 
     def observe(self, status):
         """Return "off", a requested place, or None if no person changed anything."""
@@ -312,6 +332,9 @@ class Feed:
     def __init__(self, process):
         self.process = process
         self.pending = ""
+        # Whether NordVPN reported a login or a new end of the subscription.
+        self.account_changed = False
+        self.expiry = None
         self.decoder = json.JSONDecoder()
         self.text = codecs.getincrementaldecoder("utf-8")("replace")
         os.set_blocking(process.stdout.fileno(), False)
@@ -336,8 +359,18 @@ class Feed:
             except ValueError:
                 break
             self.pending = self.pending[end:]
-            if isinstance(message, dict) and isinstance(message.get("connectionStatus"), dict):
+            if not isinstance(message, dict):
+                continue
+            if isinstance(message.get("connectionStatus"), dict):
                 updates.append(message["connectionStatus"])
+            # LOGIN is the default value, which the feed leaves out.
+            if message.get("loginEvent", {}).get("type", "LOGIN") == "LOGIN" and "loginEvent" in message:
+                self.account_changed = True
+            # A failed connect also sends this, with the date unchanged.
+            expiry = message.get("accountModification", {}).get("subscriptionExpiresAt", self.expiry)
+            if self.expiry not in {None, expiry}:
+                self.account_changed = True
+            self.expiry = expiry
         # Updates right before the end can come from NordVPN shutting down.
         return None if ended else updates
 
@@ -388,8 +421,10 @@ class Commands:
         fields = output.strip().split(":")
         return fields[-1] if fields[-1] in {"portal", "limited"} else "offline"
 
-    def online(self):
-        return self.network_state() == "online"
+    def check_network(self):
+        """Let NetworkManager test the internet connection now."""
+        self.run([self.nmcli, "networking", "connectivity", "check"], 30)
+        return self.network_state()
 
     def account(self):
         ok, output = self.run([self.nordvpn, "account"], 5)
@@ -397,12 +432,12 @@ class Commands:
 
     def apply(self, args, current=None):
         if current is None:
-            ok, output = self.run([self.nordvpn, *args], 25)
+            ok, output = self.run([self.nordvpn, *args], HANG_SECONDS)
         else:
             try:
                 with subprocess.Popen([self.nordvpn, *args], stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, text=True, env=self.env) as process:
-                    deadline = time.monotonic() + 25
+                    deadline = time.monotonic() + HANG_SECONDS
                     while True:
                         try:
                             output, _ = process.communicate(timeout=0.2)
@@ -448,9 +483,12 @@ class Reconciler:
         self.clock = clock
         self.revision = None
         self.was_online = False
-        self.deadline = 0
-        self.delay = RETRY_MIN
-        self.ever_connected = False
+        # Failed connects, internet checks on a network without internet, and
+        # questions NordVPN did not answer.
+        self.retry = Backoff(clock)
+        self.internet = Backoff(clock)
+        self.silence = Backoff(clock)
+        self.connected_since = None
         self.last_message = None
         self.blocked_auth = False
         self.last_issue = ""
@@ -475,6 +513,9 @@ class Reconciler:
             self.follow(None)
             self.report("NordVPN's live updates stopped. Until they return, VPN changes made in NordVPN are undone.")
             return
+        if self.feed and self.feed.account_changed:
+            self.feed.account_changed = False
+            self.retry.reset()
         change = None
         for update in updates:
             change = self.changes.observe(update) or change
@@ -499,76 +540,108 @@ class Reconciler:
                 self.report("VPN was disconnected in NordVPN; staying off.")
 
     def unexplained(self, status, intent):
-        """Whether NordVPN's state may be a person's change whose update is still due."""
+        """Seconds to wait for the update that explains NordVPN's state.
+
+        Until then the state may be a person's change, so leave it alone.
+        """
         if not self.feed:
-            return False
-        if self.off_since is not None or not intent.enabled and self.changes.attempting():
-            return True
+            return 0
+        if self.off_since is not None:
+            return max(0.05, self.off_since + CONFIRM_OFF_SECONDS - self.clock())
+        if not intent.enabled and (seconds := self.changes.attempting()):
+            return seconds
         surprising = (
             status == "disconnected" and self.changes.up if intent.enabled
             else status in {"connected", "connecting"} and not self.changes.up
             and not self.changes.ours("connect", "disconnect"))
         if not surprising:
             self.unexplained_since = None
-            return False
+            return 0
         if self.unexplained_since is None:
             self.unexplained_since = self.clock()
-        return self.clock() - self.unexplained_since < EXPLAIN_SECONDS
+        return max(0, self.unexplained_since + EXPLAIN_SECONDS - self.clock())
 
     def report(self, message):
         if message != self.last_message:
             print(message, flush=True)
             self.last_message = message
 
-    def reset_retry(self):
-        self.deadline = 0
-        self.delay = RETRY_MIN
+    def network(self, status):
+        """The network's state as far as it matters for the VPN."""
+        network = self.commands.network_state()
+        if network in {"limited", "portal"}:
+            if status in {"connected", "connecting", "disconnecting"}:
+                # NordVPN's firewall blocks NetworkManager's check, so its
+                # result says nothing while the VPN is up.
+                return "online"
+            if not self.internet.remaining():
+                # The result can be old, for example from before the VPN dropped.
+                network = self.commands.check_network()
+                if network in {"limited", "portal"}:
+                    self.internet.failed()
+        if network not in {"limited", "portal"}:
+            self.internet.reset()
+        return network
 
     def tick(self):
+        """Bring NordVPN closer to the wanted state.
+
+        Returns after how many seconds to look again if no event comes first.
+        """
         # Read NordVPN's state before its updates, so they can explain it.
         status = self.commands.status()
         self.adopt_changes()
         intent = self.store.get()
         if intent.revision != self.revision:
-            self.reset_retry()
+            self.retry.reset()
+            self.internet.reset()
             self.revision = intent.revision
-            self.ever_connected = False
+            self.connected_since = None
 
         def publish(phase, seconds=0, issue=""):
             details = self.commands.details if phase in {"connected", "off"} else ""
             self.store.publish(intent, phase, seconds, issue, details)
-            return IDLE_SECONDS if phase in {"connected", "off", "waiting"} else RECHECK_SECONDS
+            return seconds or SAFETY_SECONDS
 
-        if status in {"connected", "disconnected", "connecting", "disconnecting", "paused"}:
+        def silent(phase):
+            self.silence.failed()
+            publish(phase)
+            return self.silence.remaining()
+
+        answered = status in {"connected", "disconnected", "connecting", "disconnecting", "paused"}
+        if answered:
             self.unready_since = None
+            if not self.blocked_auth:
+                self.silence.reset()
         elif self.unready_since is None:
             self.unready_since = self.clock()
-        if self.unexplained(status, intent):
+        if seconds := self.unexplained(status, intent):
             if status == "connecting":
                 publish("connecting")
-            return 0.5
+            return seconds
         if not intent.enabled:
             if status == "disconnected":
                 return publish("off")
-            if status not in {"connected", "connecting", "disconnecting", "paused"}:
-                return publish("unavailable")
-            if status == "disconnecting" or self.clock() < self.deadline:
-                return publish("disconnecting", issue="disconnect" if self.clock() < self.deadline else "")
+            if not answered:
+                return silent("unavailable")
+            if status == "disconnecting":
+                return publish("disconnecting")
+            if self.retry.remaining():
+                return publish("disconnecting", self.retry.remaining(), "disconnect")
             action = ["disconnect"]
         else:
             args = connect_args(intent.target, self.dedicated)
-            network = self.commands.network_state()
+            network = self.network(status)
             online = network == "online"
             if online and not self.was_online:
-                self.reset_retry()
+                self.retry.reset()
             self.was_online = online
             if not online:
-                return publish("waiting", issue=network)
+                return publish("waiting", self.internet.remaining(), network)
             already_selected = self.store.applied() == [intent.revision, args]
             if status == "connected" and already_selected:
-                if not self.ever_connected:
-                    self.reset_retry()
-                    self.ever_connected = True
+                if self.connected_since is None:
+                    self.connected_since = self.clock()
                 self.blocked_auth = False
                 return publish("connected")
             if status == "disconnecting":
@@ -576,21 +649,34 @@ class Reconciler:
             if status == "paused" and already_selected:
                 # NordVPN reconnects by itself when the chosen time is over.
                 return publish("paused")
-            if status not in {"connected", "disconnected", "connecting", "paused"}:
-                return publish("unavailable" if self.clock() - self.unready_since >= 15 else "starting")
+            if not answered:
+                waited = self.clock() - self.unready_since
+                if waited < STARTING_SECONDS:
+                    publish("starting")
+                    return STARTING_SECONDS - waited
+                return silent("unavailable")
             if self.blocked_auth:
-                if self.commands.account() != "ready":
+                account = self.commands.account()
+                if account == "auth":
+                    # NordVPN announces the next login.
                     return publish("sign-in")
+                if account != "ready":
+                    return silent("sign-in")
                 self.blocked_auth = False
-                self.reset_retry()
+                self.retry.reset()
             if status == "connecting":
                 return publish("connecting")
-            if self.clock() < self.deadline:
-                return publish("retrying", self.deadline - self.clock(), self.last_issue)
+            if self.connected_since is not None:
+                # Reconnect at once, unless connections keep breaking right away.
+                if self.clock() - self.connected_since >= RETRY_MIN:
+                    self.retry.reset()
+                self.connected_since = None
+            if self.retry.remaining():
+                return publish("retrying", self.retry.remaining(), self.last_issue)
             action = args
 
         if self.store.get() != intent:
-            return
+            return 0
         publish("connecting" if intent.enabled else "disconnecting")
         if self.changes:
             self.changes.expect(action[0])
@@ -598,29 +684,30 @@ class Reconciler:
         if self.changes:
             self.changes.finished()
         if self.store.get() != intent or result == "canceled":
-            self.reset_retry()
-            return
+            self.retry.reset()
+            return 0
         if result == "auth" and intent.enabled:
             self.blocked_auth = True
             return publish("sign-in")
         if result == "done" and intent.enabled:
             self.store.mark_applied(intent, action)
         self.last_issue = result if result != "done" else ""
-        self.deadline = self.clock() + self.delay
-        self.delay = min(RETRY_MAX, self.delay * 2)
-        self.ever_connected = False
-        publish("connecting" if result == "done" and intent.enabled else
-                "retrying" if intent.enabled else "disconnecting",
-                self.deadline - self.clock(), self.last_issue)
+        self.connected_since = None
+        self.retry.failed()
         self.report(f"VPN {action[0]} requested." if result == "done"
                     else f"VPN {action[0]} did not complete; will retry.")
-        # Confirm a finished change right away instead of at the next check.
-        return 1 if result == "done" else RECHECK_SECONDS
+        if result == "done":
+            # Confirm the finished change right away.
+            publish("connecting" if intent.enabled else "disconnecting")
+            return 1
+        return publish("retrying" if intent.enabled else "disconnecting",
+                       self.retry.remaining(), self.last_issue)
 
 
-def wait_for_account(store, commands, token_file):
+def wait_for_account(store, commands, token_file, events):
     attempted = store.path / "bootstrap-token-attempted"
     started = time.monotonic()
+    silence = Backoff()
     while True:
         intent = store.get()
         account = commands.account()
@@ -628,6 +715,7 @@ def wait_for_account(store, commands, token_file):
             store.publish(intent, "starting")
             return
         network = commands.network_state()
+        seconds = SAFETY_SECONDS
         if account == "auth" and network == "online":
             if token_file and not attempted.exists():
                 try:
@@ -645,8 +733,15 @@ def wait_for_account(store, commands, token_file):
         elif network != "online":
             store.publish(intent, "waiting", issue=network)
         else:
-            store.publish(intent, "unavailable" if time.monotonic() - started >= 15 else "starting")
-        time.sleep(RECHECK_SECONDS)
+            store.publish(intent, "unavailable" if time.monotonic() - started >= STARTING_SECONDS else "starting")
+        if account != "auth":
+            # NordVPN gave no usable answer, and nothing says when it will.
+            silence.failed()
+            seconds = silence.remaining()
+        events.wait(seconds, intent.revision)
+        if events.feed is not None and events.feed.read() is None:
+            events.feed.close()
+            events.feed_closed()
 
 
 def watch_intent(path):
@@ -664,70 +759,105 @@ def watch_intent(path):
     return fd
 
 
-def supervise(reconciler, commands):
-    monitor = None
-    feed_retry = 0
-    events = watch_intent(reconciler.store.path)
+class Events:
+    """Everything that can call for a new look at the VPN.
 
-    def changed():
-        try:
-            return reconciler.store.get().revision != reconciler.revision
-        except (OSError, ValueError):
-            return False
-    try:
-        while True:
-            if monitor is None:
-                try:
-                    monitor = commands.monitor()
-                except OSError:
-                    pass
-            if reconciler.feed is None and time.monotonic() >= feed_retry:
-                feed_retry = time.monotonic() + RECHECK_SECONDS
-                try:
-                    reconciler.follow(commands.feed())
-                except OSError:
-                    pass
-            interval = RECHECK_SECONDS
+    That is a new wanted state, a change in NetworkManager and an update from
+    NordVPN. A source that ended is reopened, with growing pauses if it fails.
+    """
+
+    def __init__(self, store, commands):
+        self.store = store
+        self.commands = commands
+        self.intent = watch_intent(store.path)
+        self.monitor = None
+        self.monitor_retry = Backoff()
+        self.feed = None
+        self.feed_retry = Backoff()
+        self.feed_since = 0
+
+    def open(self):
+        if self.monitor is None and not self.monitor_retry.remaining():
+            self.monitor_retry.failed()
             try:
-                interval = reconciler.tick() or RECHECK_SECONDS
-            except (OSError, ValueError):
-                # Do not silently restore the default on a corrupt intent.
-                reconciler.report("Cannot read or persist VPN intent; no default applied.")
-            if monitor is None or events is None:
-                interval = min(interval, RECHECK_SECONDS)
-            deadline = time.monotonic() + interval
-            readers = [monitor.stdout] if monitor is not None else []
-            if events is not None:
-                readers.append(events)
-            feed = reconciler.feed
-            if feed is not None:
-                readers.append(feed.process.stdout)
-            while (remaining := deadline - time.monotonic()) > 0:
-                ready = select.select(readers, [], [], remaining if events is not None else min(1, remaining))[0]
-                if events in ready:
-                    os.read(events, 65536)
-                if changed() or (feed is not None and feed.process.stdout in ready):
-                    break
-                if monitor is None or monitor.stdout not in ready:
-                    continue
-                if not os.read(monitor.stdout.fileno(), 65536):
-                    monitor.wait(timeout=2)
-                    monitor.stdout.close()
-                    monitor = None
-                else:
+                self.monitor = self.commands.monitor()
+            except OSError:
+                pass
+        if self.feed is None and not self.feed_retry.remaining():
+            self.feed_retry.failed()
+            try:
+                self.feed = self.commands.feed()
+                self.feed_since = time.monotonic()
+            except OSError:
+                pass
+
+    def feed_closed(self):
+        self.feed = None
+        if time.monotonic() - self.feed_since >= RETRY_MIN:
+            # NordVPN itself restarted, so there is no reason to hold back.
+            self.feed_retry.reset()
+
+    def wait(self, seconds, revision=None):
+        """Return at the next event, or after so many seconds."""
+        self.open()
+        deadline = time.monotonic() + seconds
+        for source, retry in ((self.monitor, self.monitor_retry), (self.feed, self.feed_retry)):
+            if source is None:
+                deadline = min(deadline, retry.deadline)
+        if self.intent is None:
+            deadline = min(deadline, time.monotonic() + 1)
+        monitor = self.monitor.stdout if self.monitor is not None else None
+        feed = self.feed.process.stdout if self.feed is not None else None
+        readers = [reader for reader in (self.intent, monitor, feed) if reader is not None]
+        while (remaining := deadline - time.monotonic()) > 0:
+            ready = select.select(readers, [], [], remaining)[0]
+            if self.intent in ready:
+                os.read(self.intent, 65536)
+                # Our own status writes also arrive here.
+                try:
+                    if self.store.get().revision != revision:
+                        return
+                except (OSError, ValueError):
+                    return
+            if feed in ready:
+                # The reader of the feed collects the update itself.
+                return
+            if monitor in ready:
+                if os.read(monitor.fileno(), 65536):
+                    self.monitor_retry.reset()
+                    # One change in the network prints several lines.
                     time.sleep(0.25)
-                    break
-                readers = [reader for reader in readers if not getattr(reader, "closed", False)]
-                deadline = min(deadline, time.monotonic() + RECHECK_SECONDS)
-    finally:
-        if reconciler.feed is not None:
-            reconciler.feed.close()
-        if events is not None:
-            os.close(events)
-        if monitor is not None:
-            monitor.terminate()
-            monitor.wait(timeout=2)
-            monitor.stdout.close()
+                else:
+                    self.monitor.wait(timeout=2)
+                    monitor.close()
+                    self.monitor = None
+                return
+
+    def close(self):
+        if self.feed is not None:
+            self.feed.close()
+        if self.intent is not None:
+            os.close(self.intent)
+        if self.monitor is not None:
+            self.monitor.terminate()
+            self.monitor.wait(timeout=2)
+            self.monitor.stdout.close()
+
+
+def supervise(reconciler, events):
+    while True:
+        events.open()
+        if reconciler.feed is not events.feed:
+            reconciler.follow(events.feed)
+        interval = SAFETY_SECONDS
+        try:
+            interval = reconciler.tick()
+        except (OSError, ValueError):
+            # Do not silently restore the default on a corrupt intent.
+            reconciler.report("Cannot read or persist VPN intent; no default applied.")
+        if events.feed is not None and reconciler.feed is None:
+            events.feed_closed()
+        events.wait(interval, reconciler.revision)
 
 
 def main():
@@ -740,21 +870,28 @@ def main():
     parser.add_argument("--token-file", type=Path)
     parser.add_argument("--feed", action="append", default=[], metavar="ARG",
                         help="command that prints NordVPN's live updates, one argument each")
-    parser.add_argument("command", choices=["connect", "disconnect", "intent", "prepare-account", "run"])
+    parser.add_argument("command", choices=["connect", "disconnect", "intent", "prepare-account", "run", "stopped"])
     parser.add_argument("target", nargs="?")
     args = parser.parse_args()
     if args.target is not None and args.command != "connect":
         parser.error("only connect accepts a target")
     store = Store(args.state_dir, args.start_enabled, args.dedicated)
     try:
-        if args.command == "prepare-account":
-            wait_for_account(store, Commands(args.nordvpn, args.nmcli), args.token_file)
-        elif args.command == "run":
+        if args.command in {"prepare-account", "run"}:
             # Protect against accidentally starting a second owner by hand.
             with (args.state_dir / "supervisor.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 commands = Commands(args.nordvpn, args.nmcli, args.feed)
-                supervise(Reconciler(store, commands, args.dedicated), commands)
+                events = Events(store, commands)
+                try:
+                    if args.command == "run":
+                        supervise(Reconciler(store, commands, args.dedicated), events)
+                    else:
+                        wait_for_account(store, commands, args.token_file, events)
+                finally:
+                    events.close()
+        elif args.command == "stopped":
+            store.publish(store.get(), "unavailable")
         else:
             intent = (store.get() if args.command == "intent"
                       else store.set(args.command == "connect", args.target))

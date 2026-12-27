@@ -83,6 +83,8 @@ QEMU/KVM/libvirt stack, and defines the physical-partition-backed Windows 11
 VM with GRUB chainload. See [docs/elitebook-windows.md](docs/elitebook-windows.md)
 for the migration, storage-isolation and installation workflow.
 
+[docs/vpn.md](docs/vpn.md) says what turns the VPN on and off, and how it recovers.
+
 `homeModules.matthisk` installs the Phenix Neovim frontend. Its AI integration is
 provided by the Neovim distribution and its own pinned dependencies; the retired
 standalone runtime and harness are no longer host inputs.
