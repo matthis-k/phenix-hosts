@@ -113,7 +113,9 @@ class Store:
                 raise ValueError("Invalid VPN destination")
             applied = self.applied() if enabled else None
             if (previous.enabled and enabled and target == previous.target
-                    and isinstance(applied, list) and applied and applied[0] == previous.revision):
+                    and isinstance(applied, list) and applied and applied[0] == previous.revision
+                    # Connecting again is how a pause ends early.
+                    and self.view(previous)["phase"] != "paused"):
                 return previous
             intent = Intent(enabled, target, uuid.uuid4().hex)
             atomic_json(self.path / "intent.json", asdict(intent))
@@ -316,14 +318,14 @@ class Reconciler:
             return IDLE_SECONDS if phase in {"connected", "off", "waiting"} else RECHECK_SECONDS
 
         status = self.commands.status()
-        if status in {"connected", "disconnected", "connecting", "disconnecting"}:
+        if status in {"connected", "disconnected", "connecting", "disconnecting", "paused"}:
             self.unready_since = None
         elif self.unready_since is None:
             self.unready_since = self.clock()
         if not intent.enabled:
             if status == "disconnected":
                 return publish("off")
-            if status not in {"connected", "connecting", "disconnecting"}:
+            if status not in {"connected", "connecting", "disconnecting", "paused"}:
                 return publish("unavailable")
             if status == "disconnecting" or self.clock() < self.deadline:
                 return publish("disconnecting", issue="disconnect" if self.clock() < self.deadline else "")
@@ -346,7 +348,10 @@ class Reconciler:
                 return publish("connected")
             if status == "disconnecting":
                 return publish("disconnecting")
-            if status not in {"connected", "disconnected", "connecting"}:
+            if status == "paused" and already_selected:
+                # NordVPN reconnects by itself when the chosen time is over.
+                return publish("paused")
+            if status not in {"connected", "disconnected", "connecting", "paused"}:
                 return publish("unavailable" if self.clock() - self.unready_since >= 15 else "starting")
             if self.blocked_auth:
                 if self.commands.account() != "ready":
@@ -380,6 +385,8 @@ class Reconciler:
                 self.deadline - self.clock(), self.last_issue)
         self.report(f"VPN {action[0]} requested." if result == "done"
                     else f"VPN {action[0]} did not complete; will retry.")
+        # Confirm a finished change right away instead of at the next check.
+        return 1 if result == "done" else RECHECK_SECONDS
 
 
 def wait_for_account(store, commands, token_file):

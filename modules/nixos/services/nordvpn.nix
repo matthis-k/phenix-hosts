@@ -90,11 +90,21 @@ in
 
     services.resolved.enable = true;
 
+    # Every step of NordVPN's DNS setup and teardown. If only the servers are
+    # allowed, resolved also waits for the local network's DNS, which the VPN
+    # firewall blocks. Lookups of missing names then hang, stalling ping.
     security.polkit = {
       enable = true;
       extraConfig = ''
         polkit.addRule(function(action, subject) {
-          if (action.id == "org.freedesktop.resolve1.set-dns-servers"
+          if ([
+                "org.freedesktop.resolve1.set-dns-servers",
+                "org.freedesktop.resolve1.set-domains",
+                "org.freedesktop.resolve1.set-default-route",
+                "org.freedesktop.resolve1.set-dnssec",
+                "org.freedesktop.resolve1.flush-caches",
+                "org.freedesktop.resolve1.revert"
+              ].indexOf(action.id) !== -1
               && subject.isInGroup("${daemonGroup}")) {
             return polkit.Result.YES;
           }

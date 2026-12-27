@@ -172,6 +172,23 @@ class ReconcileTests(unittest.TestCase):
             self.worker.tick()
         self.assertEqual(self.fake.calls, [])
 
+    def test_pause_is_left_alone_until_the_user_connects_or_disconnects(self):
+        self.fake.ready = True
+        self.worker.tick()
+        self.worker.tick()
+        connect = ["connect", "--group", "Dedicated_IP"]
+        self.fake.state = "paused"
+        self.worker.tick()
+        self.assertEqual(self.snapshot()["phase"], "paused")
+        self.assertEqual(self.fake.calls, [connect])
+        self.store.set(True)
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [connect, connect])
+        self.fake.state = "paused"
+        self.store.set(False)
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [connect, connect, ["disconnect"]])
+
     def test_destination_change_on_existing_tunnel(self):
         self.fake.ready = True
         self.worker.tick()
