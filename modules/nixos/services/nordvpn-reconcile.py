@@ -31,6 +31,11 @@ TRAILING_SECONDS = 10
 # How long the VPN may take to work again after the network changed. NordVPN can
 # try forever behind a login page, or take minutes to notice a dead tunnel.
 MOVED_SECONDS = 15
+# How long one test of the VPN may take, and the pause before the next one.
+PROBE_SECONDS = 4
+PROBE_PAUSE = 2
+# What NetworkManager expects from the address it tests the internet with.
+PROBE_ANSWER = "NetworkManager is online"
 # Pauses between attempts, for problems whose end nothing announces.
 RETRY_MIN = 10
 RETRY_MAX = 320
@@ -391,10 +396,12 @@ class Feed:
 
 
 class Commands:
-    def __init__(self, nordvpn, nmcli, feed_command=()):
+    def __init__(self, nordvpn, nmcli, feed_command=(), curl="curl", probe=""):
         self.nordvpn = nordvpn
         self.nmcli = nmcli
         self.feed_command = feed_command
+        self.curl = curl
+        self.probe = probe
         self.env = {**os.environ, "LC_ALL": "C"}
         self.details = ""
 
@@ -424,39 +431,70 @@ class Commands:
             return "networkmanager"
         if internet_ready(output):
             return "online"
-        fields = output.strip().split(":")
-        return fields[-1] if fields[-1] in {"portal", "limited"} else "offline"
+        connectivity = output.strip().split(":")[-1]
+        if connectivity == "none" and self.networks():
+            # The network is there, only the check got no answer at all.
+            return "limited"
+        return connectivity if connectivity in {"portal", "limited"} else "offline"
 
     def networks(self):
-        """Identify the joined networks, or None if unknown.
+        """Identify the joined networks. Empty without any, None if unknown.
 
         NetworkManager numbers every activation, so joining the same network
         again also counts as a change. Tunnels are left out.
         """
         ok, output = self.run([self.nmcli, "-t", "-f", "ACTIVE-PATH,TYPE,STATE",
                                "connection", "show", "--active"], 3)
-        rows = [line.split(":") for line in output.splitlines()] if ok else []
+        if not ok:
+            return None
+        rows = [line.split(":") for line in output.splitlines()]
         return frozenset(row[0] for row in rows if len(row) == 3
-                         and row[1] in NETWORK_TYPES and row[2] == "activated") or None
+                         and row[1] in NETWORK_TYPES and row[2] == "activated")
 
-    def check_network(self, current=lambda: True):
+    def check_network(self, current=lambda: True, timeout=30):
         """Let NetworkManager test the internet connection now.
 
         Without internet this takes a while, so stop once `current` is false.
+        Until the test ends, NetworkManager reports the result of the last one.
+        So an unfinished test counts as no internet, whatever it reports.
+        """
+        finished, _ = self.run_while(
+            [self.nmcli, "networking", "connectivity", "check"], timeout, current)
+        network = self.network_state()
+        return "limited" if network == "online" and not finished else network
+
+    def vpn_works(self, current=lambda: True):
+        """Load the test page the way every program would, through the VPN.
+
+        NetworkManager's own result is no answer. It stays the old one for a
+        while, and it can say "limited" although the VPN works.
+        """
+        if not self.probe:
+            return self.check_network(current, PROBE_SECONDS) == "online"
+        finished, output = self.run_while(
+            [self.curl, "--silent", "--fail", "--max-time", str(PROBE_SECONDS), "--noproxy", "*", self.probe],
+            PROBE_SECONDS + 1, current)
+        return finished and output.startswith(PROBE_ANSWER)
+
+    def run_while(self, args, timeout, current):
+        """Run a command, but stop it once `current` is false.
+
+        Return if it ended by itself, and its output.
         """
         try:
-            process = subprocess.Popen([self.nmcli, "networking", "connectivity", "check"], env=self.env,
-                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            process = subprocess.Popen(args, env=self.env, text=True, errors="replace",
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError:
-            return self.network_state()
-        deadline = time.monotonic() + 30
+            return True, ""
+        deadline = time.monotonic() + timeout
         with process:
-            while process.poll() is None:
-                if not current() or time.monotonic() >= deadline:
-                    process.kill()
-                    break
-                time.sleep(0.1)
-        return self.network_state()
+            while True:
+                try:
+                    return True, process.communicate(timeout=0.1)[0]
+                except subprocess.TimeoutExpired:
+                    if not current() or time.monotonic() >= deadline:
+                        process.kill()
+                        return False, ""
 
     def account(self):
         ok, output = self.run([self.nordvpn, "account"], 5)
@@ -530,6 +568,9 @@ class Reconciler:
         # it still has to prove itself, with the time it started there.
         self.vpn_networks = None
         self.restoring = None
+        self.networks = None
+        # NetworkManager's result can still be the one from before a hold.
+        self.unproven = False
         self.feed = None
         self.changes = None
         self.unexplained_since = None
@@ -606,6 +647,19 @@ class Reconciler:
     def network(self, status):
         """The network's state as far as it matters for the VPN."""
         network = self.commands.network_state()
+        if self.networks is not None and not self.networks:
+            # The tunnel alone keeps NetworkManager's last result alive.
+            return "offline"
+        if network != "online" or status == "connected":
+            self.unproven = False
+        elif self.unproven:
+            if self.internet.remaining():
+                return "limited"
+            network = self.commands.check_network(lambda: self.store.get().revision == self.revision)
+            self.unproven = network != "online"
+            if self.unproven:
+                self.internet.failed()
+                return network
         if network in {"limited", "portal"}:
             if status in {"connected", "connecting", "disconnecting"}:
                 # This can be the VPN's own problem, so do not wait for the
@@ -625,11 +679,12 @@ class Reconciler:
         if status == "connected" and self.last_status != "connected":
             self.vpn_networks = self.commands.networks()
         self.last_status = status
-        if status not in {"connecting", "connected"} or self.vpn_networks is None:
+        self.networks = None
+        if status not in {"connecting", "connected"} or not self.vpn_networks:
             self.restoring = None
             return
-        networks = self.commands.networks()
-        if networks is None or networks == self.vpn_networks:
+        self.networks = networks = self.commands.networks()
+        if not networks or networks == self.vpn_networks:
             self.restoring = None
         elif self.restoring is None or self.restoring[0] != networks:
             self.restoring = networks, self.clock()
@@ -659,20 +714,21 @@ class Reconciler:
         NordVPN can say "connected" for minutes although nothing gets through.
         Return None if it works, or after how many seconds to look again.
         """
-        network = self.commands.network_state()
-        if network != "portal":
-            network = self.commands.check_network(lambda: self.store.get() == intent)
+        networks, since = self.restoring
+        self.report("The network changed. Checking that the VPN still works.")
+        works = self.commands.vpn_works(lambda: self.store.get() == intent)
         if self.store.get() != intent:
             return 0
-        networks, since = self.restoring
-        if network == "online":
+        if works:
+            self.report("The VPN still works after the network change.")
             self.vpn_networks, self.restoring = networks, None
             return None
         self.store.publish(intent, "connecting")
-        if network not in {"limited", "portal"}:
+        network = self.commands.network_state()
+        if network not in {"online", "limited", "portal"}:
             return SAFETY_SECONDS
-        if network == "limited" and (remaining := max(0, since + MOVED_SECONDS - self.clock())):
-            return remaining
+        if network != "portal" and (remaining := max(0, since + MOVED_SECONDS - self.clock())):
+            return min(remaining, PROBE_PAUSE)
         return self.hold(intent, "The VPN stopped working after a network change. Connecting it again.")
 
     def hold(self, intent, message):
@@ -694,6 +750,7 @@ class Reconciler:
         self.connected_since = None
         self.retry.reset()
         self.internet.reset()
+        self.unproven = True
         self.report(message)
         return 1
 
@@ -982,6 +1039,9 @@ def main():
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--nordvpn", required=True)
     parser.add_argument("--nmcli", required=True)
+    parser.add_argument("--curl", default="curl")
+    parser.add_argument("--probe", default="", metavar="URL",
+                        help="address with which NetworkManager tests the internet")
     parser.add_argument("--dedicated", action="store_true")
     parser.add_argument("--start-enabled", action="store_true")
     parser.add_argument("--token-file", type=Path)
@@ -998,7 +1058,7 @@ def main():
             # Protect against accidentally starting a second owner by hand.
             with (args.state_dir / "supervisor.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                commands = Commands(args.nordvpn, args.nmcli, args.feed)
+                commands = Commands(args.nordvpn, args.nmcli, args.feed, args.curl, args.probe)
                 events = Events(store, commands)
                 try:
                     if args.command == "run":

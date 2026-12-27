@@ -30,6 +30,7 @@ class Fake:
         self.network = "offline"
         self.checks = 0
         self.on_check = None
+        self.works = False
         self.joined = frozenset({"home"})
 
     def status(self):
@@ -41,11 +42,17 @@ class Fake:
     def networks(self):
         return self.joined
 
-    def check_network(self, current=None):
+    def check_network(self, current=None, timeout=30):
         self.checks += 1
         if self.on_check:
             self.on_check()
         return self.network_state()
+
+    def vpn_works(self, current=None):
+        self.checks += 1
+        if self.on_check:
+            self.on_check()
+        return self.works
 
     def account(self):
         return self.auth_state
@@ -290,7 +297,7 @@ class ReconcileTests(unittest.TestCase):
 
     def test_dead_tunnel_after_a_network_change_is_replaced(self):
         self.join("limited")
-        self.assertEqual(self.worker.tick(), vpn.MOVED_SECONDS)
+        self.assertEqual(self.worker.tick(), vpn.PROBE_PAUSE)
         self.assertEqual(json.loads((self.path / "status.json").read_text())["phase"], "connecting")
         self.assertEqual(self.fake.calls, [])
         self.time += vpn.MOVED_SECONDS
@@ -305,7 +312,7 @@ class ReconcileTests(unittest.TestCase):
         self.join("limited")
         self.worker.tick()
         self.time += 5
-        self.fake.on_check = lambda: setattr(self.fake, "ready", True)
+        self.fake.on_check = lambda: setattr(self.fake, "works", True)
         for _ in range(3):
             self.worker.tick()
             self.time += 60
@@ -317,6 +324,14 @@ class ReconcileTests(unittest.TestCase):
         self.join("portal")
         self.worker.tick()
         self.assertEqual(self.fake.calls, [["disconnect"]])
+
+    def test_old_result_does_not_hide_that_the_network_is_gone(self):
+        self.join("limited")
+        self.fake.ready, self.fake.joined = True, frozenset()
+        self.worker.tick()
+        status = json.loads((self.path / "status.json").read_text())
+        self.assertEqual((status["phase"], status["issue"]), ("waiting", "offline"))
+        self.assertEqual(self.fake.calls, [])
 
     def test_turned_off_while_the_tunnel_is_checked(self):
         self.join("limited")
@@ -330,7 +345,7 @@ class ReconcileTests(unittest.TestCase):
     def test_leaving_the_new_network_sends_nothing(self):
         self.join("limited")
         self.worker.tick()
-        self.fake.network, self.fake.joined = "offline", None
+        self.fake.network, self.fake.joined = "offline", frozenset()
         self.time += 100
         self.worker.tick()
         self.assertEqual(self.fake.calls, [])
@@ -434,6 +449,16 @@ class ReconcileTests(unittest.TestCase):
             self.assertEqual(commands.networks(), frozenset({"/ActiveConnection/7"}))
         with patch.object(commands, "run", return_value=(False, "")):
             self.assertIsNone(commands.networks())
+        with patch.object(commands, "run", return_value=(True, "")):
+            self.assertEqual(commands.networks(), frozenset())
+
+    def test_joined_network_without_any_answer_is_not_offline(self):
+        commands = vpn.Commands("nordvpn", "nmcli")
+        with patch.object(commands, "run", return_value=(True, "connected (local only):none")):
+            with patch.object(commands, "networks", return_value=frozenset({"home"})):
+                self.assertEqual(commands.network_state(), "limited")
+            with patch.object(commands, "networks", return_value=frozenset()):
+                self.assertEqual(commands.network_state(), "offline")
 
     def test_few_checks_on_a_network_without_internet(self):
         self.fake.network = "limited"
@@ -877,6 +902,83 @@ class ProcessTests(unittest.TestCase):
             start = time.monotonic()
             self.assertEqual(vpn.Commands("unused", str(nmcli)).check_network(lambda: False), "limited")
             self.assertLess(time.monotonic() - start, 2)
+
+    def laptop(self, path):
+        """The real commands against what the EliteBook showed after a Wi-Fi cut.
+
+        Both programs keep saying that everything works, and nothing gets an
+        answer through a dead tunnel. NetworkManager's check hangs with `hangs`.
+        """
+        script = Path(path) / "fixture"
+        script.write_text(f"""#!/bin/sh
+cd {path}
+case "$*" in
+    *"general status") echo connected:full ;;
+    *"connection show --active") echo "/ActiveConnection/$(cat network):802-11-wireless:activated" ;;
+    *"connectivity check") [ -e hangs ] && exec sleep 20; exit 0 ;;
+    *http://test.example) echo >> checks; [ -e dead ] && exec sleep 20; echo "NetworkManager is online" ;;
+    status) [ -e connected ] && echo "Status: Connected" || echo "Status: Disconnected" ;;
+    connect*) echo connect >> calls; touch connected; rm -f dead; echo "You are connected to Germany!" ;;
+    disconnect) echo disconnect >> calls; rm -f connected ;;
+esac
+""")
+        script.chmod(0o700)
+        (Path(path) / "network").write_text("1")
+        store = vpn.Store(Path(path) / "state", start_enabled=True, dedicated=True)
+        return vpn.Reconciler(store, vpn.Commands(
+            str(script), str(script), curl=str(script), probe="http://test.example"), dedicated=True)
+
+    def test_hanging_check_through_a_dead_tunnel(self):
+        with (tempfile.TemporaryDirectory() as path, patch.object(vpn, "MOVED_SECONDS", 2),
+              patch.object(vpn, "RETRY_MIN", 0.5), patch.object(vpn, "PROBE_SECONDS", 0.2)):
+            base = Path(path)
+            (base / "state").mkdir()
+            worker = self.laptop(path)
+            worker.tick()
+            worker.tick()
+            self.assertEqual((base / "calls").read_text().split(), ["connect"])
+            (base / "network").write_text("2")
+            (base / "dead").touch()
+            (base / "hangs").touch()
+            self.assertGreater(worker.tick(), 0)
+            self.assertEqual((base / "calls").read_text().split(), ["connect"])
+            time.sleep(1)
+            worker.tick()
+            self.assertEqual((base / "calls").read_text().split(), ["connect", "disconnect"])
+            # The old "full" must not count for the bare network either.
+            commands_check = worker.commands.check_network
+            worker.commands.check_network = lambda current: commands_check(current, 0.5)
+            worker.tick()
+            self.assertEqual((base / "calls").read_text().split(), ["connect", "disconnect"])
+            (base / "hangs").unlink()
+            time.sleep(0.6)
+            worker.tick()
+            worker.tick()
+            self.assertEqual((base / "calls").read_text().split(), ["connect", "disconnect", "connect"])
+            checks = (base / "checks").stat().st_size
+            self.assertEqual(checks, 2)
+            worker.tick()
+            self.assertEqual((base / "checks").stat().st_size, checks, "checks although the VPN is new")
+
+    def test_working_tunnel_passes_the_check(self):
+        with tempfile.TemporaryDirectory() as path:
+            base = Path(path)
+            (base / "state").mkdir()
+            worker = self.laptop(path)
+            worker.tick()
+            worker.tick()
+            (base / "network").write_text("2")
+            worker.tick()
+            worker.tick()
+            self.assertEqual((base / "calls").read_text().split(), ["connect"])
+            self.assertEqual((base / "checks").read_text(), "\n")
+
+    def test_login_page_is_no_proof_that_the_vpn_works(self):
+        with tempfile.TemporaryDirectory() as path:
+            curl = Path(path) / "curl"
+            curl.write_text("#!/bin/sh\necho '<html>Please log in</html>'\n")
+            curl.chmod(0o700)
+            self.assertFalse(vpn.Commands("unused", "unused", curl=str(curl), probe="http://x").vpn_works())
 
     def test_hung_connect_is_cancelled(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(vpn, "HANG_SECONDS", 0.5):

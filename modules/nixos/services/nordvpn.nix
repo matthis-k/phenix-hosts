@@ -43,6 +43,8 @@ let
     exec ${lib.getExe pkgs.python3} ${./nordvpn-reconcile.py} \
       --state-dir /run/phenix-nordvpn --token-file ${lib.escapeShellArg tokenPath} \
       --nordvpn ${nordvpn} --nmcli ${lib.getExe' pkgs.networkmanager "nmcli"} \
+      --curl ${lib.getExe pkgs.curl} \
+      --probe ${lib.escapeShellArg (config.networking.networkmanager.settings.connectivity.uri or "")} \
       ${lib.optionalString cfg.dedicatedIp "--dedicated"} \
       ${lib.optionalString cfg.connectByDefault "--start-enabled"} \
       ${lib.concatMapStringsSep " " (arg: "--feed=${lib.escapeShellArg arg}") feedCommand} "$@"

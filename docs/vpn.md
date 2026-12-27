@@ -52,10 +52,14 @@ the VPN is back.
 ## Changing the network
 
 NordVPN can say "connected" for minutes after a network change although nothing
-gets through. So each time a network is joined with the VPN on, the service lets
-NetworkManager check the internet through the VPN. If that fails for 15 seconds,
-or NordVPN is still reconnecting by then, it disconnects NordVPN, checks the
-network, and connects again. It does this once per joined network.
+gets through. So each time a network is joined with the VPN on, the service loads
+NetworkManager's test page through the VPN. If that fails for 15 seconds, or NordVPN is still reconnecting by then, it disconnects NordVPN, checks the
+network, and connects again. It does this once per joined network, and the journal
+of `phenix-nordvpn` says what it decided.
+
+NetworkManager's own result cannot answer this. On the EliteBook it stayed "full"
+for 30 seconds after the tunnel had died, even without Wi-Fi, and later "limited"
+although the VPN worked again.
 
 ## What happens when
 
@@ -93,6 +97,5 @@ up to 320 seconds. A connect may take as long as NordVPN needs. After 2 minutes,
 the service treats it as hung.
 
 NetworkManager finds out about the internet by asking a GNOME server, set in
-`modules/nixos/networking.nix`. The check also works through the VPN. While the VPN
-is up on the network it started on, the service leaves a "limited" result to
-NordVPN, because the network itself may have lost its internet.
+`modules/nixos/networking.nix`. While the VPN is up, the service
+ignores a "limited" result, because it can be wrong then.
