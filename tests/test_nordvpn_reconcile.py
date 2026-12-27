@@ -28,15 +28,17 @@ class Fake:
         self.issue = "connect"
         self.auth_state = "ready"
         self.network = "offline"
+        self.checks = 0
 
     def status(self):
         return self.state
 
-    def online(self):
-        return self.ready
-
     def network_state(self):
         return "online" if self.ready else self.network
+
+    def check_network(self):
+        self.checks += 1
+        return self.network_state()
 
     def account(self):
         return self.auth_state
@@ -200,11 +202,11 @@ class ReconcileTests(unittest.TestCase):
         self.fake.ready = True
         self.fake.succeed = False
         self.worker.tick()
-        for moment in (0, 1, 4):
+        for moment in (0, 1, 9):
             self.time = moment
-            self.worker.tick()
+            self.assertEqual(self.worker.tick(), 10 - moment)
         self.assertEqual(len(self.fake.calls), 1)
-        self.time = 5
+        self.time = 10
         self.worker.tick()
         self.assertEqual(len(self.fake.calls), 2)
         self.fake.ready = False
@@ -212,10 +214,79 @@ class ReconcileTests(unittest.TestCase):
         self.fake.ready = True
         self.worker.tick()
         self.assertEqual(len(self.fake.calls), 3)
-        for moment in (10, 20, 40, 80, 140, 200):
-            self.time = moment
+        pauses = []
+        for _ in range(7):
+            pauses.append(self.worker.tick())
+            self.time += pauses[-1]
             self.worker.tick()
-        self.assertLessEqual(self.worker.delay, vpn.RETRY_MAX)
+        self.assertEqual(pauses, [10, 20, 40, 80, 160, 320, 320])
+
+    def test_pause_starts_when_the_attempt_ends(self):
+        self.fake.ready = True
+        self.fake.succeed = False
+        def slow():
+            self.time += 90
+        self.fake.after = slow
+        self.assertEqual(self.worker.tick(), 10)
+        self.time += 9
+        self.worker.tick()
+        self.assertEqual(len(self.fake.calls), 1)
+
+    def test_drop_reconnects_at_once_unless_it_keeps_breaking(self):
+        self.fake.ready = True
+        self.worker.tick()
+        self.worker.tick()
+        self.time = 5
+        self.fake.state = "disconnected"
+        self.assertEqual(self.worker.tick(), 5)
+        self.time = 10
+        self.worker.tick()
+        self.worker.tick()
+        self.time = 25
+        self.fake.state = "disconnected"
+        self.worker.tick()
+        self.assertEqual(len(self.fake.calls), 3)
+
+    def test_vpn_blocking_the_internet_check_is_no_problem(self):
+        self.fake.ready = True
+        self.worker.tick()
+        self.fake.ready = False
+        self.fake.network = "limited"
+        self.worker.tick()
+        self.assertEqual(self.snapshot()["phase"], "connected")
+        self.store.set(True, "France")
+        self.worker.tick()
+        self.assertEqual(self.fake.calls[-1], ["connect", "France"])
+        self.assertEqual(self.fake.checks, 0)
+        # After a drop the last result is old, so ask once.
+        self.time = 60
+        self.worker.tick()
+        self.fake.state = "disconnected"
+        self.fake.check_network = lambda: "online"
+        self.worker.tick()
+        self.assertEqual(len(self.fake.calls), 3)
+
+    def test_few_checks_on_a_network_without_internet(self):
+        self.fake.network = "limited"
+        pauses = []
+        for _ in range(4):
+            pauses.append(self.worker.tick())
+            self.assertEqual(self.worker.tick(), pauses[-1])
+            self.time += pauses[-1]
+        self.assertEqual(pauses, [10, 20, 40, 80])
+        self.assertEqual(self.fake.checks, 4)
+        self.store.set(False)
+        self.assertEqual(self.worker.tick(), vpn.SAFETY_SECONDS)
+        self.assertEqual(self.fake.checks, 4)
+
+    def test_silent_nordvpn_is_starting_then_a_problem(self):
+        self.fake.ready = True
+        self.fake.state = "unavailable"
+        self.assertEqual(self.worker.tick(), 15)
+        self.assertEqual(self.snapshot()["phase"], "starting")
+        self.time = 15
+        self.assertEqual(self.worker.tick(), 10)
+        self.assertEqual(self.snapshot()["phase"], "unavailable")
 
     def test_transient_connected_before_first_success_not_assumed_correct_target(self):
         self.fake.state = "connected"
@@ -285,8 +356,8 @@ class ReconcileTests(unittest.TestCase):
         self.fake.issue = "timeout"
         self.worker.tick()
         self.assertEqual((self.snapshot()["phase"], self.snapshot()["issue"]), ("retrying", "timeout"))
-        self.assertIn(self.snapshot()["retrySeconds"], (4, 5))
-        self.time = 5
+        self.assertIn(self.snapshot()["retrySeconds"], (9, 10))
+        self.time = 10
         self.fake.succeed = True
         self.worker.tick()
         self.worker.tick()
@@ -337,43 +408,35 @@ class ReconcileTests(unittest.TestCase):
         self.fake.auth_state = "auth"
         login_calls, observed = [], []
         self.fake.run = lambda args, timeout: login_calls.append(args) or (False, "")
-        def advance(_):
-            observed.append(self.snapshot()["phase"])
-            if len(observed) == 1: self.fake.ready = True
-            if len(observed) == 3: self.fake.auth_state = "ready"
-        with patch.object(vpn.time, "sleep", side_effect=advance):
-            vpn.wait_for_account(self.store, self.fake, token_file)
+        class FakeEvents:
+            feed = None
+
+            def wait(_, *args):
+                observed.append(self.snapshot()["phase"])
+                if len(observed) == 1: self.fake.ready = True
+                if len(observed) == 3: self.fake.auth_state = "ready"
+        vpn.wait_for_account(self.store, self.fake, token_file, FakeEvents())
         self.assertEqual(observed, ["waiting", "sign-in", "sign-in"])
         self.assertEqual(login_calls, [["fixture", "login", "--token", "test-only-token"]])
         self.assertEqual(self.snapshot()["phase"], "starting")
         self.assertNotIn("test-only-token", (self.path / "status.json").read_text())
 
-    def test_stalled_worker_is_not_an_eternal_spinner(self):
-        self.store.publish(self.store.get(), "connecting")
-        st = vpn.read_json(self.path / "status.json")
-        st["at"] -= 50
-        vpn.atomic_json(self.path / "status.json", st)
-        self.assertEqual(self.snapshot()["phase"], "unavailable")
-
-    def test_idle_heartbeat_and_transition_wakeups(self):
+    def test_status_is_written_only_when_it_changes(self):
         self.fake.ready = True
         self.worker.tick()
         self.fake.details = "Status: Connected\nCity: Berlin"
-        self.assertEqual(self.worker.tick(), vpn.IDLE_SECONDS)
+        self.assertEqual(self.worker.tick(), vpn.SAFETY_SECONDS)
         path = self.path / "status.json"
         first = vpn.read_json(path)
         self.assertEqual(first["details"], self.fake.details)
         self.assertEqual(first["resolvedTarget"], self.snapshot()["resolvedTarget"])
-        self.assertTrue(first["enabled"])
+        self.assertTrue(first["enabled"] and first["untilChange"])
+        self.worker.tick()
+        self.assertEqual(vpn.read_json(path), first)
+        self.fake.ready = False
         with patch.object(vpn.os, "fsync") as sync:
             self.worker.tick()
-            self.assertEqual(vpn.read_json(path), first)
-            with patch.object(vpn.time, "monotonic", return_value=first["at"] + vpn.IDLE_SECONDS):
-                self.worker.tick()
-                self.assertGreater(vpn.read_json(path)["at"], first["at"])
             sync.assert_not_called()
-        self.fake.ready = False
-        self.worker.tick()
         self.assertEqual(vpn.read_json(path)["details"], "")
         self.assertEqual(self.snapshot()["phase"], "waiting")
 
@@ -415,6 +478,7 @@ def connecting(**asked):
 class FakeFeed:
     def __init__(self):
         self.updates = [update("DISCONNECTED", False)]
+        self.account_changed = False
 
     def read(self):
         updates, self.updates = self.updates, []
@@ -545,6 +609,31 @@ class UserChangeTests(unittest.TestCase):
         self.assertEqual(self.store.get().target, "France")
         self.assertTrue(self.store.get().enabled)
 
+    def test_login_ends_the_pause(self):
+        self.fake.succeed = False
+        self.worker.tick()
+        self.time = 1
+        self.worker.tick()
+        self.assertEqual(len(self.fake.calls), 1)
+        self.feed.account_changed = True
+        self.worker.tick()
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_only_real_account_changes_count(self):
+        def changed(*messages):
+            script = "import sys; print(sys.argv[1])"
+            feed = vpn.Feed(subprocess.Popen(
+                [sys.executable, "-c", script, "".join(map(json.dumps, messages))], stdout=subprocess.PIPE))
+            self.addCleanup(feed.close)
+            while feed.read() is not None:
+                time.sleep(0.02)
+            return feed.account_changed
+        old, new = ({"accountModification": {"subscriptionExpiresAt": day}} for day in ("2026", "2027"))
+        self.assertTrue(changed({"loginEvent": {}}))
+        self.assertFalse(changed({"loginEvent": {"type": "LOGOUT"}}))
+        self.assertFalse(changed(old, old))
+        self.assertTrue(changed(old, new))
+
     def test_requested_places(self):
         for asked, target in [
             ({}, "fastest"), ({"group": "DEDICATED_IP", "country": "Germany"}, "Dedicated_IP"),
@@ -579,7 +668,7 @@ class ProcessTests(unittest.TestCase):
             self.assertEqual(commands.apply(["connect", "Germany"], lambda: False), "canceled")
             self.assertLess(time.monotonic() - start, 2)
 
-    def test_live_monitor_wakes_before_periodic_probe_after_offline_boot(self):
+    def test_live_monitor_connects_after_offline_boot_and_then_rests(self):
         self.run_service()
 
     def test_live_feed_turns_a_click_into_the_wanted_state(self):
@@ -620,6 +709,8 @@ elif args == ["feed"]:
     show("DISCONNECTED")
     time.sleep(30)
 elif args == ["status"]:
+    with (root / "status-calls").open("a") as calls:
+        calls.write(".")
     print("Status: Connected" if (root / "connected").exists() else "Status: Disconnected")
 elif args[:1] == ["connect"]:
     (root / "args").write_text(" ".join(args))
@@ -634,7 +725,7 @@ else:
             base_args = [sys.executable, str(SOURCE), "--state-dir", str(state), "--nordvpn", str(fake),
                          "--nmcli", str(fake), "--dedicated", "--start-enabled"]
             env = dict(os.environ, VPN_FIXTURE=str(base))
-            feed = [f"--feed={fake}", "--feed=feed"] if click else []
+            feed = [f"--feed={fake}", "--feed=feed"]
             service = subprocess.Popen([*base_args, *feed, "run"], env=env, stdout=subprocess.DEVNULL,
                                        start_new_session=True)
             def wait_for(filename, timeout):
@@ -663,9 +754,13 @@ else:
                     self.assertFalse(json.loads((state / "intent.json").read_text())["enabled"])
                     self.assertFalse((base / "args").exists())
                     return
+                time.sleep(1.5)
+                asked = (base / "status-calls").stat().st_size
+                time.sleep(1.5)
+                self.assertEqual((base / "status-calls").stat().st_size, asked, "polls while nothing happens")
                 subprocess.run([*base_args, "disconnect"], stdout=subprocess.DEVNULL,
                                env=env, check=True, timeout=1)
-                # The intent write alone must wake the worker before a 5s poll.
+                # The intent write alone must wake the worker.
                 deadline = time.monotonic() + 3
                 while (base / "connected").exists() and time.monotonic() < deadline:
                     time.sleep(0.02)

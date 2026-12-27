@@ -22,7 +22,16 @@
     };
   };
 
-  networking.networkmanager.enable = true;
+  networking.networkmanager = {
+    enable = true;
+    # Lets NetworkManager notice missing internet and login pages. It asks when a
+    # network connects. If the internet fails, it asks again after 1 second, then
+    # doubles the pause up to the interval, which otherwise is the only repetition.
+    settings.connectivity = {
+      uri = "http://nmcheck.gnome.org/check_network_status.txt";
+      interval = 3600;
+    };
+  };
 
   services.avahi = {
     enable = true;
