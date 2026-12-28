@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import random
 from pathlib import Path
 import subprocess
 import sys
@@ -308,6 +309,17 @@ class ReconcileTests(unittest.TestCase):
         self.worker.tick()
         self.assertEqual(self.fake.calls[1:], [["connect", "--group", "Dedicated_IP"]])
 
+    def test_silent_nordvpn_does_not_end_the_check(self):
+        self.join("limited")
+        self.worker.tick()
+        self.fake.state = "unavailable"
+        self.time += 3
+        self.worker.tick()
+        self.fake.state = "connected"
+        self.time += vpn.MOVED_SECONDS
+        self.worker.tick()
+        self.assertEqual(self.fake.calls, [["disconnect"]])
+
     def test_tunnel_that_survives_a_network_change_stays(self):
         self.join("limited")
         self.worker.tick()
@@ -562,7 +574,7 @@ class ReconcileTests(unittest.TestCase):
         self.worker.tick()
         self.worker.tick()
         self.assertEqual(self.snapshot()["phase"], "connected")
-        self.fake.ready = False
+        self.fake.ready, self.fake.joined = False, frozenset()
         self.worker.tick()
         self.assertTrue(self.snapshot()["enabled"])
         self.assertEqual(self.snapshot()["phase"], "waiting")
@@ -627,7 +639,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertTrue(first["enabled"] and first["untilChange"])
         self.worker.tick()
         self.assertEqual(vpn.read_json(path), first)
-        self.fake.ready = False
+        self.fake.ready, self.fake.joined = False, frozenset()
         with patch.object(vpn.os, "fsync") as sync:
             self.worker.tick()
             sync.assert_not_called()
@@ -667,6 +679,99 @@ OFF = [update("DISCONNECTED"), update("DISCONNECTED", False)]
 
 def connecting(**asked):
     return [update("CONNECTING", False, **asked), update("CONNECTING", **asked), update("CONNECTED", **asked)]
+
+
+# More runs find rarer orders of events, for example with SEEDS=5000.
+SEEDS = int(os.environ.get("SEEDS", 200))
+
+
+class Laptop(Fake):
+    """Wi-Fi that comes and goes, and programs that are slow or wrong about it.
+
+    NordVPN never notices a dead tunnel, which is the worst case.
+    """
+
+    def __init__(self, dice):
+        super().__init__()
+        self.dice = dice
+        self.rough = True
+        self.wifi = 1
+        self.path = 1
+        self.tunnel = 0
+        self.known = "online"
+
+    def fails(self, chance):
+        return self.rough and self.dice.random() < chance
+
+    def status(self):
+        return "unavailable" if self.fails(0.3) else self.state
+
+    def networks(self):
+        return None if self.fails(0.2) else frozenset({self.path}) if self.wifi else frozenset()
+
+    def network_state(self):
+        # Often the result from before.
+        if not self.fails(0.5) and not (self.state == "connected" and self.dice.random() < 0.5):
+            self.known = "online" if self.wifi and self.state != "connected" else "limited" if self.wifi else "offline"
+        return self.known
+
+    def check_network(self, current=None, timeout=30):
+        if self.wifi and self.state != "connected" and not self.fails(0.3):
+            self.known = "online"
+            return "online"
+        return "limited"
+
+    def tunnel_works(self):
+        return bool(self.wifi and self.state == "connected" and self.tunnel == self.path)
+
+    def vpn_works(self, current=None):
+        return self.tunnel_works() and not self.fails(0.3)
+
+    def apply(self, args, current=None):
+        if args[0] == "connect" and (not self.wifi or self.fails(0.3)):
+            return "connect"
+        if args[0] == "disconnect" and self.fails(0.2):
+            return "timeout"
+        self.state = "connected" if args[0] == "connect" else "disconnected"
+        self.tunnel = self.path
+        self.calls.append(args)
+        return "done"
+
+    def shake(self):
+        """Change something at random."""
+        if self.dice.random() < 0.5:
+            self.wifi = not self.wifi
+            if self.wifi and self.dice.random() < 0.8:
+                self.path += 1
+        elif self.dice.random() < 0.2:
+            self.state = "disconnected"
+
+
+class RoughNetworkTests(unittest.TestCase):
+    def test_vpn_works_in_the_end_whatever_happened(self):
+        for seed in range(SEEDS):
+            with self.subTest(seed=seed), tempfile.TemporaryDirectory() as path, patch("builtins.print"):
+                now = [0]
+                dice = random.Random(seed)
+                laptop = Laptop(dice)
+                worker = vpn.Reconciler(vpn.Store(Path(path), start_enabled=True, dedicated=True),
+                                        laptop, dedicated=True, clock=lambda: now[0])
+                for _ in range(40):
+                    laptop.shake()
+                    # Every change is an event. Until the next one, the service sets the pace.
+                    end = now[0] + dice.choice([0, 1, 5, 20, 60])
+                    while now[0] <= end:
+                        now[0] += max(worker.tick(), 0.1)
+                    now[0] = max(end, min(now[0], end + 1))
+                laptop.rough = False
+                laptop.wifi = True
+                end = now[0] + 2 * vpn.SAFETY_SECONDS + vpn.RETRY_MAX
+                while now[0] < end:
+                    now[0] += max(worker.tick(), 0.1)
+                self.assertTrue(laptop.tunnel_works())
+                calls = len(laptop.calls)
+                worker.tick()
+                self.assertEqual(len(laptop.calls), calls, "touches a VPN that works")
 
 
 class FakeFeed:

@@ -39,6 +39,8 @@ PROBE_ANSWER = "NetworkManager is online"
 # Pauses between attempts, for problems whose end nothing announces.
 RETRY_MIN = 10
 RETRY_MAX = 320
+# Everything that NordVPN can say about itself. Anything else is no answer.
+NORDVPN_STATES = {"connected", "disconnected", "connecting", "disconnecting", "paused"}
 # What NetworkManager calls the connections that can carry the internet.
 NETWORK_TYPES = {"802-3-ethernet", "802-11-wireless", "gsm", "cdma", "bluetooth"}
 
@@ -564,7 +566,9 @@ class Reconciler:
         self.last_issue = ""
         self.unready_since = None
         self.last_status = None
-        # The networks on which the VPN was established, and other ones on which
+        self.start_seen = False
+        # The networks on which the VPN was established (None before the first
+        # connection, empty if unknown), and other ones on which
         # it still has to prove itself, with the time it started there.
         self.vpn_networks = None
         self.restoring = None
@@ -650,6 +654,9 @@ class Reconciler:
         if self.networks is not None and not self.networks:
             # The tunnel alone keeps NetworkManager's last result alive.
             return "offline"
+        if self.networks and network == "offline":
+            # That result is old too, because a network is there.
+            network = "limited"
         if network != "online" or status == "connected":
             self.unproven = False
         elif self.unproven:
@@ -676,11 +683,18 @@ class Reconciler:
 
     def observe_networks(self, status):
         """Notice when a connection has to survive a change of the network."""
+        answered = status in NORDVPN_STATES
+        if not answered:
+            # No answer is no news. The connection is still the same one.
+            status = self.last_status
         if status == "connected" and self.last_status != "connected":
-            self.vpn_networks = self.commands.networks()
+            # A connection whose start this service did not see has to prove
+            # itself too. The network may have changed since.
+            self.vpn_networks = (self.commands.networks() if self.start_seen else None) or frozenset()
+        self.start_seen = answered
         self.last_status = status
         self.networks = None
-        if status not in {"connecting", "connected"} or not self.vpn_networks:
+        if status not in {"connecting", "connected"} or self.vpn_networks is None:
             self.restoring = None
             return
         self.networks = networks = self.commands.networks()
@@ -725,8 +739,6 @@ class Reconciler:
             return None
         self.store.publish(intent, "connecting")
         network = self.commands.network_state()
-        if network not in {"online", "limited", "portal"}:
-            return SAFETY_SECONDS
         if network != "portal" and (remaining := max(0, since + MOVED_SECONDS - self.clock())):
             return min(remaining, PROBE_PAUSE)
         return self.hold(intent, "The VPN stopped working after a network change. Connecting it again.")
@@ -780,7 +792,7 @@ class Reconciler:
             publish(phase)
             return self.silence.remaining()
 
-        answered = status in {"connected", "disconnected", "connecting", "disconnecting", "paused"}
+        answered = status in NORDVPN_STATES
         if answered:
             self.unready_since = None
             if not self.blocked_auth:
